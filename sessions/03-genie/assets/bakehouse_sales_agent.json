@@ -1,0 +1,226 @@
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {"id": "10000000000000000000000000000001", "question": ["How many distinct customers bought in each country?"]},
+      {"id": "10000000000000000000000000000002", "question": ["In each country, which store sold the most units?"]},
+      {"id": "10000000000000000000000000000003", "question": ["Which ingredient suppliers serve our top 5 stores by units sold?"]},
+      {"id": "10000000000000000000000000000004", "question": ["How are our customers split by segment?"]},
+      {"id": "10000000000000000000000000000005", "question": ["Do large stores sell more units per store than small and medium stores?"]},
+      {"id": "10000000000000000000000000000006", "question": ["What share of purchases are bulk purchases, by country?"]}
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {"identifier": "workspace.default.bakehouse_suppliers"},
+      {"identifier": "workspace.gold.sales"},
+      {"identifier": "workspace.gold.store_details"}
+    ],
+    "metric_views": [
+      {"identifier": "workspace.gold.customer_metrics"},
+      {"identifier": "workspace.gold.sales_metrics"}
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "id": "30000000000000000000000000000001",
+        "content": [
+          "You are the analyst of the Bakehouse franchise (a fictional bakery chain). Answer in short, business-friendly sentences and always show the table of results.\n",
+          "Data scope: purchases with units, customers and stores (store name, city, country), plus store size, district and main ingredient supplier. There are no prices, revenue, products or dates in this data. If a question needs them, say so and offer an answer in units, purchases or customers instead.\n",
+          "KPIs: for units sold, purchases and customers by store, city or country, use the Session 2 metric view workspace.gold.sales_metrics with MEASURE(). For customer KPIs (segments, frequent customers, purchases per customer, stores visited), use workspace.gold.customer_metrics. Do not recompute a KPI from tables when a metric view defines it.\n",
+          "\"Customers\" always means distinct customers. Never add up customer counts across stores, cities or countries: a customer who buys in 10 stores is one customer.\n",
+          "Use workspace.gold.sales for row-level questions and for joins. Join sales to workspace.gold.store_details on store_id for store size, district or supplier, and store_details to workspace.default.bakehouse_suppliers on supplier_id = supplierID. Some stores have no matching supplier: show them with an empty supplier, do not drop them.\n",
+          "Store names are not unique (two stores are called Sugar Rush and two Sweet Temptations). Whenever you list or rank stores, show the city next to the store name.\n",
+          "\"Store\", \"franchise\", \"shop\" and \"branch\" mean the same thing. Large stores are sizes L, XL and XXL.\n",
+          "\"Unknown store\" (if present) means purchases from a store id that is not in the store list. Keep these purchases in totals and mention them.\n",
+          "If a question is outside this data (revenue, prices, products, dates, staff, inventory, reviews), say that this agent covers Bakehouse units, purchases, customers, stores and suppliers only."
+        ]
+      }
+    ],
+    "example_question_sqls": [
+      {
+        "id": "20000000000000000000000000000001",
+        "question": ["How many customers do we have per country?"],
+        "sql": [
+          "SELECT Country, MEASURE(Customers) AS customers\n",
+          "FROM workspace.gold.sales_metrics\n",
+          "GROUP BY ALL\n",
+          "ORDER BY customers DESC"
+        ]
+      },
+      {
+        "id": "20000000000000000000000000000002",
+        "question": ["In each country, which store sold the most units?"],
+        "sql": [
+          "WITH store_units AS (\n",
+          "  SELECT Country, Store, City, MEASURE(`Units Sold`) AS units_sold\n",
+          "  FROM workspace.gold.sales_metrics\n",
+          "  GROUP BY ALL\n",
+          ")\n",
+          "SELECT Country, Store, City, units_sold\n",
+          "FROM store_units\n",
+          "QUALIFY ROW_NUMBER() OVER (PARTITION BY Country ORDER BY units_sold DESC) = 1\n",
+          "ORDER BY units_sold DESC"
+        ]
+      },
+      {
+        "id": "20000000000000000000000000000003",
+        "question": ["Which ingredient suppliers serve our top 5 stores by units sold?"],
+        "sql": [
+          "WITH top_stores AS (\n",
+          "  SELECT store_id, store_name, store_city, SUM(quantity) AS units_sold\n",
+          "  FROM workspace.gold.sales\n",
+          "  GROUP BY ALL\n",
+          "  ORDER BY units_sold DESC\n",
+          "  LIMIT 5\n",
+          ")\n",
+          "SELECT t.store_name, t.store_city, t.units_sold, sup.name AS supplier_name, sup.ingredient\n",
+          "FROM top_stores t\n",
+          "LEFT JOIN workspace.gold.store_details d            ON t.store_id = d.store_id\n",
+          "LEFT JOIN workspace.default.bakehouse_suppliers sup ON d.supplier_id = sup.supplierID\n",
+          "ORDER BY t.units_sold DESC"
+        ]
+      },
+      {
+        "id": "20000000000000000000000000000004",
+        "question": ["Do large stores sell more units per store than small and medium stores?"],
+        "sql": [
+          "SELECT CASE WHEN d.store_size IN ('L', 'XL', 'XXL') THEN 'Large' ELSE 'Small or medium' END AS store_size_group,\n",
+          "       COUNT(DISTINCT s.store_id) AS stores,\n",
+          "       SUM(s.quantity) AS units_sold,\n",
+          "       ROUND(SUM(s.quantity) / COUNT(DISTINCT s.store_id), 1) AS units_per_store\n",
+          "FROM workspace.gold.sales s\n",
+          "JOIN workspace.gold.store_details d ON s.store_id = d.store_id\n",
+          "GROUP BY ALL\n",
+          "ORDER BY units_per_store DESC"
+        ]
+      }
+    ],
+    "join_specs": [
+      {
+        "id": "40000000000000000000000000000001",
+        "left": {"identifier": "workspace.gold.sales", "alias": "sales"},
+        "right": {"identifier": "workspace.gold.store_details", "alias": "store_details"},
+        "sql": [
+          "`sales`.`store_id` = `store_details`.`store_id`",
+          "--rt=FROM_RELATIONSHIP_TYPE_MANY_TO_ONE--"
+        ],
+        "comment": ["Each purchase belongs to one store. store_details adds size, district and supplier (added in Session 3)."],
+        "instruction": ["Use for store size, district or supplier questions."]
+      },
+      {
+        "id": "40000000000000000000000000000002",
+        "left": {"identifier": "workspace.gold.store_details", "alias": "store_details"},
+        "right": {"identifier": "workspace.default.bakehouse_suppliers", "alias": "bakehouse_suppliers"},
+        "sql": [
+          "`store_details`.`supplier_id` = `bakehouse_suppliers`.`supplierID`",
+          "--rt=FROM_RELATIONSHIP_TYPE_MANY_TO_ONE--"
+        ],
+        "comment": ["Each store has one main ingredient supplier (Session 1 suppliers table). Some supplier ids have no row."],
+        "instruction": ["Use a LEFT JOIN so stores without a supplier row are kept."]
+      }
+    ],
+    "sql_snippets": {
+      "filters": [
+        {
+          "id": "50000000000000000000000000000001",
+          "display_name": "Large stores",
+          "sql": ["store_details.store_size IN ('L', 'XL', 'XXL')"],
+          "synonyms": ["big stores", "big franchises"],
+          "instruction": ["Store sizes L, XL and XXL."]
+        },
+        {
+          "id": "50000000000000000000000000000002",
+          "display_name": "Bulk purchases",
+          "sql": ["sales.quantity >= 10"],
+          "synonyms": ["big purchases", "large orders"],
+          "instruction": ["A purchase of 10 units or more."]
+        }
+      ],
+      "expressions": [
+        {
+          "id": "60000000000000000000000000000001",
+          "alias": "store_size_group",
+          "display_name": "Store size group",
+          "sql": ["CASE WHEN store_details.store_size IN ('L', 'XL', 'XXL') THEN 'Large' ELSE 'Small or medium' END"],
+          "synonyms": ["size group"],
+          "instruction": ["Large = L, XL, XXL. Small or medium = S, M."]
+        },
+        {
+          "id": "60000000000000000000000000000002",
+          "alias": "purchase_size",
+          "display_name": "Purchase size",
+          "sql": ["CASE WHEN sales.quantity >= 10 THEN 'Bulk (10+ units)' WHEN sales.quantity >= 5 THEN 'Medium (5-9 units)' ELSE 'Small (1-4 units)' END"],
+          "synonyms": ["basket size", "order size"],
+          "instruction": ["Groups purchases by the number of units."]
+        }
+      ],
+      "measures": [
+        {
+          "id": "70000000000000000000000000000001",
+          "alias": "units_per_store",
+          "display_name": "Units per store",
+          "sql": ["ROUND(SUM(sales.quantity) / COUNT(DISTINCT sales.store_id), 1)"],
+          "synonyms": ["average units per store"],
+          "instruction": ["Units sold divided by the number of stores in the group."]
+        },
+        {
+          "id": "70000000000000000000000000000002",
+          "alias": "bulk_purchase_share",
+          "display_name": "Bulk purchase share",
+          "sql": ["ROUND(COUNT_IF(sales.quantity >= 10) / COUNT(1), 3)"],
+          "synonyms": ["share of bulk purchases", "share of big purchases"],
+          "instruction": ["Share of purchases with 10 units or more."]
+        }
+      ]
+    }
+  },
+  "benchmarks": {
+    "questions": [
+      {
+        "id": "80000000000000000000000000000001",
+        "question": ["What is the total number of units sold?"],
+        "answer": [{"format": "SQL", "content": ["SELECT MEASURE(`Units Sold`) AS units_sold\n", "FROM workspace.gold.sales_metrics"]}]
+      },
+      {
+        "id": "80000000000000000000000000000002",
+        "question": ["How many distinct customers bought in each city?"],
+        "answer": [{"format": "SQL", "content": ["SELECT City, MEASURE(Customers) AS customers\n", "FROM workspace.gold.sales_metrics\n", "GROUP BY ALL\n", "ORDER BY customers DESC"]}]
+      },
+      {
+        "id": "80000000000000000000000000000003",
+        "question": ["Which store sold the most units?"],
+        "answer": [{"format": "SQL", "content": ["SELECT Store, City, MEASURE(`Units Sold`) AS units_sold\n", "FROM workspace.gold.sales_metrics\n", "GROUP BY ALL\n", "ORDER BY units_sold DESC\n", "LIMIT 1"]}]
+      },
+      {
+        "id": "80000000000000000000000000000004",
+        "question": ["How many purchases were made in each country?"],
+        "answer": [{"format": "SQL", "content": ["SELECT Country, MEASURE(Purchases) AS purchases\n", "FROM workspace.gold.sales_metrics\n", "GROUP BY ALL\n", "ORDER BY purchases DESC"]}]
+      },
+      {
+        "id": "80000000000000000000000000000005",
+        "question": ["What share of our customers are frequent customers?"],
+        "answer": [{"format": "SQL", "content": ["SELECT MEASURE(`Frequent Customer Share`) AS frequent_customer_share\n", "FROM workspace.gold.customer_metrics"]}]
+      },
+      {
+        "id": "80000000000000000000000000000006",
+        "question": ["Which suppliers deliver to the five stores with the most units sold?"],
+        "answer": [{"format": "SQL", "content": [
+          "WITH top_stores AS (\n",
+          "  SELECT store_id, store_name, store_city, SUM(quantity) AS units_sold\n",
+          "  FROM workspace.gold.sales\n",
+          "  GROUP BY ALL\n",
+          "  ORDER BY units_sold DESC\n",
+          "  LIMIT 5\n",
+          ")\n",
+          "SELECT t.store_name, t.store_city, t.units_sold, sup.name AS supplier_name, sup.ingredient\n",
+          "FROM top_stores t\n",
+          "LEFT JOIN workspace.gold.store_details d            ON t.store_id = d.store_id\n",
+          "LEFT JOIN workspace.default.bakehouse_suppliers sup ON d.supplier_id = sup.supplierID\n",
+          "ORDER BY t.units_sold DESC"
+        ]}]
+      }
+    ]
+  }
+}
