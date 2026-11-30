@@ -17,7 +17,7 @@ Open a session guide for its preparation steps, workshop links, and optional lea
 | 5 | 29 December 2026 | [Unity Catalog & Governance: Secure, Discover, and Share Your Data with Confidence](sessions/05-governance/README.md) |
 | 6 | 12 January 2027 | [Build Governed AI & Agents on Your Own Company Data](sessions/06-ai-agents/README.md) |
 
-Session 1 materials are available now. Workshop materials for Sessions 2–6 will be added to their guides as they are prepared.
+Materials for Sessions 1–3 are available now. Workshop materials for Sessions 4–6 will be added to their guides as they are prepared.
 
 Preparation steps, workshop links, datasets, and optional learning resources are provided in each session guide. No Git installation, GitHub account, or repository clone is needed to use these materials.
 

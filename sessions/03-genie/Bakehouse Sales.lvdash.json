@@ -1,0 +1,733 @@
+{
+  "datasets": [
+    {
+      "name": "ds_sales",
+      "displayName": "Sales metrics (Session 2 metric view)",
+      "asset_name": "workspace.gold.sales_metrics"
+    },
+    {
+      "name": "ds_customers",
+      "displayName": "Customer metrics (added in Session 3)",
+      "asset_name": "workspace.gold.customer_metrics"
+    }
+  ],
+  "pages": [
+    {
+      "name": "sales",
+      "displayName": "Sales",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Bakehouse Sales\n",
+                "Every number on this page comes from the metric view `workspace.gold.sales_metrics` built in Session 2. Same definitions as SQL and Genie."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_country",
+            "queries": [
+              {
+                "name": "ds_sales_filter_filter_country",
+                "query": {
+                  "datasetName": "ds_sales",
+                  "fields": [
+                    {
+                      "name": "Country",
+                      "expression": "`Country`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "Country",
+                    "displayName": "Country",
+                    "queryName": "ds_sales_filter_filter_country"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Country"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_city",
+            "queries": [
+              {
+                "name": "ds_sales_filter_filter_city",
+                "query": {
+                  "datasetName": "ds_sales",
+                  "fields": [
+                    {
+                      "name": "City",
+                      "expression": "`City`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "City",
+                    "displayName": "City",
+                    "queryName": "ds_sales_filter_filter_city"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "City"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_units",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sales",
+                  "fields": [
+                    {
+                      "name": "measure(Units Sold)",
+                      "expression": "MEASURE(`Units Sold`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Units Sold)",
+                  "displayName": "Units Sold"
+                }
+              },
+              "frame": {
+                "title": "Units Sold",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_purchases",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sales",
+                  "fields": [
+                    {
+                      "name": "measure(Purchases)",
+                      "expression": "MEASURE(`Purchases`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Purchases)",
+                  "displayName": "Purchases"
+                }
+              },
+              "frame": {
+                "title": "Purchases",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 4,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_customers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sales",
+                  "fields": [
+                    {
+                      "name": "measure(Customers)",
+                      "expression": "MEASURE(`Customers`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Customers)",
+                  "displayName": "Customers"
+                }
+              },
+              "frame": {
+                "title": "Customers",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 4,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "units_by_country",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sales",
+                  "fields": [
+                    {
+                      "name": "Country",
+                      "expression": "`Country`"
+                    },
+                    {
+                      "name": "measure(Units Sold)",
+                      "expression": "MEASURE(`Units Sold`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "measure(Units Sold)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Units Sold"
+                },
+                "y": {
+                  "fieldName": "Country",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Country"
+                }
+              },
+              "frame": {
+                "title": "Units sold by country",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "customers_by_country",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sales",
+                  "fields": [
+                    {
+                      "name": "Country",
+                      "expression": "`Country`"
+                    },
+                    {
+                      "name": "measure(Customers)",
+                      "expression": "MEASURE(`Customers`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "measure(Customers)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Customers"
+                },
+                "y": {
+                  "fieldName": "Country",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Country"
+                }
+              },
+              "frame": {
+                "title": "Customers by country",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 7,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "store_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sales",
+                  "fields": [
+                    {
+                      "name": "Store",
+                      "expression": "`Store`"
+                    },
+                    {
+                      "name": "City",
+                      "expression": "`City`"
+                    },
+                    {
+                      "name": "Country",
+                      "expression": "`Country`"
+                    },
+                    {
+                      "name": "measure(Units Sold)",
+                      "expression": "MEASURE(`Units Sold`)"
+                    },
+                    {
+                      "name": "measure(Purchases)",
+                      "expression": "MEASURE(`Purchases`)"
+                    },
+                    {
+                      "name": "measure(Customers)",
+                      "expression": "MEASURE(`Customers`)"
+                    }
+                  ],
+                  "disaggregated": false,
+                  "orders": [
+                    {
+                      "direction": "DESC",
+                      "expression": "MEASURE(`Units Sold`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "Store",
+                    "displayName": "Store"
+                  },
+                  {
+                    "fieldName": "City",
+                    "displayName": "City"
+                  },
+                  {
+                    "fieldName": "Country",
+                    "displayName": "Country"
+                  },
+                  {
+                    "fieldName": "measure(Units Sold)",
+                    "displayName": "Units Sold"
+                  },
+                  {
+                    "fieldName": "measure(Purchases)",
+                    "displayName": "Purchases"
+                  },
+                  {
+                    "fieldName": "measure(Customers)",
+                    "displayName": "Customers"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Stores by units sold",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "name": "customers",
+      "displayName": "Customers",
+      "layout": [
+        {
+          "widget": {
+            "name": "title_c",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Bakehouse Customers\n",
+                "Source: metric view `workspace.gold.customer_metrics`, added in Session 3 on top of `gold.sales` (one row per customer)."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_c_customers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_customers",
+                  "fields": [
+                    {
+                      "name": "measure(Customers)",
+                      "expression": "MEASURE(`Customers`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Customers)",
+                  "displayName": "Customers"
+                }
+              },
+              "frame": {
+                "title": "Customers",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_c_frequent",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_customers",
+                  "fields": [
+                    {
+                      "name": "measure(Frequent Customer Share)",
+                      "expression": "MEASURE(`Frequent Customer Share`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Frequent Customer Share)",
+                  "displayName": "Frequent customer share",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "Frequent customer share",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_c_purchases",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_customers",
+                  "fields": [
+                    {
+                      "name": "measure(Avg Purchases per Customer)",
+                      "expression": "MEASURE(`Avg Purchases per Customer`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Avg Purchases per Customer)",
+                  "displayName": "Avg purchases per customer"
+                }
+              },
+              "frame": {
+                "title": "Avg purchases per customer",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "customers_by_segment",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_customers",
+                  "fields": [
+                    {
+                      "name": "Customer Segment",
+                      "expression": "`Customer Segment`"
+                    },
+                    {
+                      "name": "measure(Customers)",
+                      "expression": "MEASURE(`Customers`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "measure(Customers)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Customers"
+                },
+                "y": {
+                  "fieldName": "Customer Segment",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "Frequent (13+ purchases)",
+                        "Regular (9-12 purchases)",
+                        "Occasional (1-8 purchases)"
+                      ]
+                    }
+                  },
+                  "displayName": "Customer Segment"
+                }
+              },
+              "frame": {
+                "title": "Customers by segment",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "country_table_c",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_customers",
+                  "fields": [
+                    {
+                      "name": "Main Country",
+                      "expression": "`Main Country`"
+                    },
+                    {
+                      "name": "measure(Customers)",
+                      "expression": "MEASURE(`Customers`)"
+                    },
+                    {
+                      "name": "measure(Avg Purchases per Customer)",
+                      "expression": "MEASURE(`Avg Purchases per Customer`)"
+                    },
+                    {
+                      "name": "measure(Avg Stores Visited)",
+                      "expression": "MEASURE(`Avg Stores Visited`)"
+                    }
+                  ],
+                  "disaggregated": false,
+                  "orders": [
+                    {
+                      "direction": "DESC",
+                      "expression": "MEASURE(`Customers`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "Main Country",
+                    "displayName": "Main Country"
+                  },
+                  {
+                    "fieldName": "measure(Customers)",
+                    "displayName": "Customers"
+                  },
+                  {
+                    "fieldName": "measure(Avg Purchases per Customer)",
+                    "displayName": "Avg Purchases per Customer"
+                  },
+                  {
+                    "fieldName": "measure(Avg Stores Visited)",
+                    "displayName": "Avg Stores Visited"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Customers by main country",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 6,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    }
+  ]
+}
