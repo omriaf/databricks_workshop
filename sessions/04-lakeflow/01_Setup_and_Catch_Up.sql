@@ -17,7 +17,7 @@
 -- MAGIC
 -- MAGIC **Compute:** select **Serverless** at the top right of this notebook. Some cells use Python, so a SQL warehouse is not enough here.
 -- MAGIC
--- MAGIC **Your catalog:** everything uses the catalog `workspace`. If your catalog has another name (see **Catalog** in the left sidebar), change it in **one place only**: the `catalog` box at the top of this notebook, after you run the first cell.
+-- MAGIC **Your catalog:** everything uses the catalog `workspace`. If your catalog has another name (see **Catalog** in the left sidebar), change it in **one place only**: the `catalog` box at the top of this notebook, after you run the first cell. The **Your paths** cell in Part A then prints every value you paste later, already set for your catalog. Notebook 02 finds your catalog by itself.
 -- MAGIC
 -- MAGIC **Safe to re-run.** Nothing here deletes or replaces your work from Sessions 1–3. Everything goes into the new schema `session4_practice`.
 
@@ -46,12 +46,32 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- COMMAND ----------
 
 -- MAGIC %md
--- MAGIC ## Part B · Bring in the raw files: file ingestion with Lakeflow Connect
+-- MAGIC ### Your paths
+-- MAGIC The next cell prints every value you need today, for **your** catalog. Keep its output open: you copy from it in Parts B and C, and for the job in notebook 02.
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC # YOUR PATHS · built from the "catalog" box. Copy from this output; never type a path by hand.
+-- MAGIC catalog = dbutils.widgets.get("catalog")
+-- MAGIC volume_path = f"/Volumes/{catalog}/session4_practice/raw_files/"
+-- MAGIC print(f"Upload the CSV files to the volume:         {catalog} → session4_practice → raw_files")
+-- MAGIC print(f"Pipeline default catalog:                   {catalog}")
+-- MAGIC print(f"Pipeline default schema:                    session4_practice")
+-- MAGIC print(f"Pipeline configuration key:                 source_path")
+-- MAGIC print(f"Pipeline configuration value:               {volume_path}")
+-- MAGIC print(f"Job file-arrival trigger, storage location: {volume_path}")
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part B · Bring in the raw files: upload to a volume, then Auto Loader ingests them
 -- MAGIC
--- MAGIC **Lakeflow Connect** is the "ingest" part of Lakeflow. Today we use its simplest form: upload files to a volume.
+-- MAGIC **Lakeflow Connect** is the "ingest" part of Lakeflow. In the words of the [Databricks docs](https://docs.databricks.com/aws/en/ingestion/overview): *"Lakeflow Connect offers connectors to ingest data from local files, popular enterprise applications, databases, cloud storage, message buses, and more."*
+-- MAGIC Today we use the simplest path: **upload files to a Unity Catalog volume**. The pipeline's bronze table then ingests them with **Auto Loader** (`read_files`), file by file. For real source systems you would use a Lakeflow Connect **managed connector** (for example Salesforce or SQL Server).
 -- MAGIC
 -- MAGIC 1. Click **+ New → Add or upload data → Upload files to a volume**.
--- MAGIC 2. Choose the volume: **workspace → session4_practice → raw_files**.
+-- MAGIC 2. Choose the volume shown in **Your paths** (usually **workspace → session4_practice → raw_files**).
 -- MAGIC 3. Drag in **`inventory_batch_1.csv`** and **`inventory_batch_2.csv`**. Click **Upload**.
 -- MAGIC 4. Keep **`inventory_batch_3.csv`** for later. It is the "live drop" in Part D.
 -- MAGIC
@@ -177,12 +197,12 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- MAGIC **Lakeflow Spark Declarative Pipelines** (formerly DLT): you declare *what* each table is; Lakeflow works out the order, runs it, and checks the data.
 -- MAGIC
 -- MAGIC 1. Click **+ New → ETL pipeline** (or **Jobs & Pipelines → Create → ETL pipeline**). The **Lakeflow Pipelines Editor** opens.
--- MAGIC 2. Name it `session4_inventory`. Set the default **catalog** to `workspace` and the default **schema** to `session4_practice`.
+-- MAGIC 2. Name it `session4_inventory`. Set the default **catalog** and **schema** to the values in **Your paths** (usually `workspace` and `session4_practice`).
 -- MAGIC 3. Start with an **empty file** and choose **SQL**.
--- MAGIC 4. Open [`pipeline/inventory_pipeline.sql`](https://github.com/omriaf/databricks_workshop/blob/main/sessions/04-lakeflow/pipeline/inventory_pipeline.sql) on GitHub, copy everything, and paste it into the empty file.
+-- MAGIC 4. Open the [Session 4 folder on GitHub](https://github.com/omriaf/databricks_workshop/tree/main/sessions/04-lakeflow), then `pipeline` → `inventory_pipeline.sql`. Click **Copy raw file** and paste it into the empty file. Do not change anything in it.
 -- MAGIC 5. Open the pipeline **Settings** → **Configuration** → **Add configuration**:
 -- MAGIC    - Key: `source_path`
--- MAGIC    - Value: `/Volumes/workspace/session4_practice/raw_files/` (change `workspace` only if your catalog has another name)
+-- MAGIC    - Value: copy *Pipeline configuration value* from **Your paths** (usually `/Volumes/workspace/session4_practice/raw_files/`)
 -- MAGIC 6. Click **Dry run**. It checks the code and draws the graph without writing data. Fix any red message before you go on.
 -- MAGIC 7. Click **Run pipeline**. The first start of serverless compute can take a few minutes. That is normal.
 -- MAGIC
@@ -191,7 +211,7 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- MAGIC ### The words you will see in the graph
 -- MAGIC | Term | In one line |
 -- MAGIC | --- | --- |
--- MAGIC | **Streaming table** | A table that reads only *new* data each run, and processes each row once. `bronze_inventory`, `silver_inventory` |
+-- MAGIC | **Streaming table** | A table that processes each source row once. Each run reads only the data it has not seen yet (tracked in its checkpoint); a full refresh replays everything. `bronze_inventory`, `silver_inventory` |
 -- MAGIC | **Expectation** | A data quality rule on a table. It can warn (keep and count), drop the row (leave it out and count), or fail the update. |
 -- MAGIC | **CDC** (change data capture) | Applying changes, such as a corrected or voided report, to a table that keeps one row per key. |
 -- MAGIC | **SCD Type 1** | Keep only the latest version of each row. `inventory_current` |
@@ -202,7 +222,7 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- MAGIC
 -- MAGIC **If the run fails:**
 -- MAGIC - *Path does not exist* or `${source_path}` in the error: the configuration in step 5 is missing or has a typo.
--- MAGIC - *Schema or catalog not found*: run Part A of this notebook first, and check the catalog name in step 2.
+-- MAGIC - *Schema or catalog not found*: run Part A of this notebook first, and compare step 2 with **Your paths**.
 -- MAGIC - *No files found*: run the catch-up cell in Part B.
 
 -- COMMAND ----------

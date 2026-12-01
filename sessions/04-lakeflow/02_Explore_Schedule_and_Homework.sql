@@ -12,14 +12,19 @@
 -- MAGIC | 4 | Schedule the pipeline with Lakeflow Jobs |
 -- MAGIC | 5 | Homework (about 30 minutes) |
 -- MAGIC
--- MAGIC **Compute:** **Serverless** (top right). **Your catalog:** run the first cell, then change the `catalog` box at the top only if your catalog is not `workspace`.
+-- MAGIC **Compute:** **Serverless** (top right). **Your catalog:** nothing to change. The first cell finds the catalog where notebook 01 created `session4_practice`, and fills the `catalog` box for you.
 -- MAGIC
 -- MAGIC Each query shows the **expected result** in its title. "First run" means batches 1 and 2 are loaded. "After batch 3" means you also did the live drop.
 
 -- COMMAND ----------
 
 -- MAGIC %python
--- MAGIC dbutils.widgets.text("catalog", "workspace", "Catalog")
+-- MAGIC # Finds the catalog that has the schema session4_practice (created by notebook 01) and fills the "catalog" box.
+-- MAGIC found = [c.name for c in spark.catalog.listCatalogs() if spark.catalog.databaseExists(f"`{c.name}`.session4_practice")]
+-- MAGIC if not found:
+-- MAGIC     raise Exception("No session4_practice schema found. Run Part A of notebook 01 first.")
+-- MAGIC dbutils.widgets.text("catalog", found[0], "Catalog")
+-- MAGIC print("Using catalog:", dbutils.widgets.get("catalog"))
 
 -- COMMAND ----------
 
@@ -63,6 +68,8 @@ ORDER BY source_file;
 -- MAGIC %md
 -- MAGIC ### 1c · Which rows did silver leave out?
 -- MAGIC Expected: **4 rows**. `R000035` wasted more than it baked · `R000124` negative sold units · `R000578` no product · `R001155` report date in 2062 (a typo for 2026).
+-- MAGIC
+-- MAGIC `R000035` breaks **two** rules: `waste_within_baked` (DROP ROW) and `counts_add_up` (warn). It is dropped once, but counted in both rules. That is why `counts_add_up` shows 2 failures in Part 2, while only one of its rows (`R000354`) is still in silver.
 -- MAGIC
 -- MAGIC **DROP ROW** does not move bad rows to a separate table. They are simply not in silver. You still find them in bronze, which keeps everything.
 
@@ -115,7 +122,7 @@ SELECT * FROM gold_waste_by_supplier ORDER BY waste_rate_pct DESC;
 -- MAGIC
 -- MAGIC Expected `failed_records` for the **first run**: `counts_add_up` **2**, and **1** each for `has_product`, `non_negative_counts`, `waste_within_baked`, `not_in_future` and `known_store`. The batch 3 run: **0** for every rule.
 -- MAGIC
--- MAGIC Metrics exist for warn and DROP ROW rules. A FAIL UPDATE rule stops the run, so it records no metrics.
+-- MAGIC Metrics exist for warn and DROP ROW rules. With a FAIL UPDATE rule, the first bad row fails that table's flow and the pipeline update fails; flows that do not depend on it may still finish. FAIL UPDATE records no metrics.
 
 -- COMMAND ----------
 
@@ -215,7 +222,7 @@ LIMIT 5;
 -- MAGIC 2. Name the job `session4_inventory_job`.
 -- MAGIC 3. Add a task: **Task type** = **Pipeline**, **Pipeline** = `session4_inventory`. Leave *Full refresh* off. Click **Create task**.
 -- MAGIC 4. Click **Add trigger** and choose **one** of these:
--- MAGIC    - **File arrival**, storage location `/Volumes/workspace/session4_practice/raw_files/`. The job starts when a new file lands. It checks about once a minute.
+-- MAGIC    - **File arrival**, storage location: the path printed by the cell below (usually `/Volumes/workspace/session4_practice/raw_files/`). The job starts when a new file lands. It checks about once a minute.
 -- MAGIC    - **Scheduled**, every day at 06:00, time zone *Asia/Jerusalem*.
 -- MAGIC 5. Under **Job notifications**, add your email address for **Failure**.
 -- MAGIC 6. Test it: if you have not done the live drop yet, upload `inventory_batch_3.csv` now (Part D of notebook 01). With the file-arrival trigger, the job starts by itself within a few minutes. Open **Runs** to watch it.
@@ -223,6 +230,12 @@ LIMIT 5;
 -- MAGIC **Free Edition:** keep the pipeline in **Triggered** mode. Never Continuous: the daily compute allowance would run out. After the workshop, click **Pause** on the trigger.
 -- MAGIC
 -- MAGIC **Monitoring** in one line: the job's **Runs** page shows each run and its duration, and the pipeline's event log (Part 2) keeps every update and quality number.
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC print("Paste this into the file-arrival trigger (storage location):")
+-- MAGIC print(f"/Volumes/{dbutils.widgets.get('catalog')}/session4_practice/raw_files/")
 
 -- COMMAND ----------
 

@@ -11,7 +11,7 @@
 -- MAGIC | --- | --- | --- | --- |
 -- MAGIC | 0-4 | 1 · Why pipelines: the inventory story | this notebook | below |
 -- MAGIC | 4-8 | 2 · The Lakeflow map, streaming table vs materialized view | this notebook | below |
--- MAGIC | 8-13 | 3 · Hands-on: schema, volume, upload batches 1 and 2 (Lakeflow Connect) | notebook 01, Parts A-B | [01_Setup_and_Catch_Up](../01_Setup_and_Catch_Up) |
+-- MAGIC | 8-13 | 3 · Hands-on: schema, volume, upload batches 1 and 2 to the volume | notebook 01, Parts A-B | [01_Setup_and_Catch_Up](../01_Setup_and_Catch_Up) |
 -- MAGIC | 13-23 | 4 · Hands-on: build and run the ONE pipeline; walk the code while it starts | Lakeflow Pipelines Editor | notebook 01, Part C |
 -- MAGIC | 23-30 | 5 · See "trusted": graph, Data quality tab, what silver dropped | pipeline + notebook 02 | [02_Explore_Schedule_and_Homework](../02_Explore_Schedule_and_Homework), Parts 1-2 |
 -- MAGIC | 30-35 | 6 · A corrected report: SCD Type 1 vs Type 2 | notebook 02 | Part 3 |
@@ -70,12 +70,12 @@
 -- MAGIC ## Step 2 · The Lakeflow map (4-8 min)
 -- MAGIC
 -- MAGIC **What we say**
--- MAGIC - **Lakeflow Connect** = ingest. Today: its simplest form, uploading files to a volume. (Managed connectors for databases and SaaS apps exist; most need credentials or classic compute, so not on Free Edition today.)
+-- MAGIC - **Lakeflow Connect** = ingest. The docs: *"Lakeflow Connect offers connectors to ingest data from local files, popular enterprise applications, databases, cloud storage, message buses, and more."* ([ingestion overview](https://docs.databricks.com/aws/en/ingestion/overview)). Today: upload files to a Unity Catalog volume, and Auto Loader (`read_files`) in the pipeline ingests them. For real source systems you use a managed connector (Salesforce, SQL Server, ...); most need credentials or classic compute, so not on Free Edition today.
 -- MAGIC - **Lakeflow Spark Declarative Pipelines** (formerly DLT) = transform + data quality. You write *what* each table is; the engine works out the graph and the order.
 -- MAGIC - **Lakeflow Jobs** = schedule and orchestrate.
 -- MAGIC - All serverless, all in Unity Catalog with three-level names: `workspace.session4_practice.silver_inventory`.
 -- MAGIC - Two kinds of tables, in plain words:
--- MAGIC   - **Streaming table**: new rows, each processed once. Bronze reads only files it has not seen.
+-- MAGIC   - **Streaming table**: each source row processed once. Bronze keeps every source row and reads only files it has not seen yet (its checkpoint remembers); a full refresh replays all files.
 -- MAGIC   - **Materialized view**: a result over all current data, up to date as of its last refresh. Gold.
 -- MAGIC - The 72 lines of SQL in `inventory_pipeline.sql` (not counting comments and blank lines) replace the ordering, file tracking, upsert, history and quality-counting code you would otherwise write and test yourself.
 
@@ -88,12 +88,13 @@
 -- MAGIC
 -- MAGIC **What we do**
 -- MAGIC 1. Run the widget cell and Part A.
--- MAGIC 2. **+ New → Add or upload data → Upload files to a volume** → `workspace › session4_practice › raw_files` → drag `inventory_batch_1.csv` and `inventory_batch_2.csv` → **Upload**.
+-- MAGIC 2. Run the **Your paths** cell. **+ New → Add or upload data → Upload files to a volume** → `workspace › session4_practice › raw_files` → drag `inventory_batch_1.csv` and `inventory_batch_2.csv` → **Upload**.
 -- MAGIC 3. Run the "what is in the volume" cell: two files, about 50 KB each.
 -- MAGIC
 -- MAGIC **What we say**
--- MAGIC - This is **file ingestion with Lakeflow Connect**: the files are now governed by Unity Catalog, like a table.
--- MAGIC - No files, or the download is blocked? Run the **catch-up cell**: one click writes the same two files. (Free Edition notebooks cannot download from the internet, so the cell builds the files itself.)
+-- MAGIC - The files now sit in a Unity Catalog volume, governed like a table. The pipeline's Auto Loader ingests them in the next step.
+-- MAGIC - Catalog not `workspace`? Change the `catalog` box once; the **Your paths** cell prints every value to paste.
+-- MAGIC - No files, or the download did not work? Run the **catch-up cell**: one click writes the same two files. (Free Edition outbound internet is restricted to trusted domains, and GitHub access might not be available from the workspace, so the cell builds the files itself.)
 -- MAGIC - Keep batch 3. It is the live drop at the end.
 
 -- COMMAND ----------
@@ -104,13 +105,13 @@
 -- MAGIC **Jump to:** notebook 01, Part C (attendee steps). Pipeline file on GitHub: `sessions/04-lakeflow/pipeline/inventory_pipeline.sql`.
 -- MAGIC
 -- MAGIC **What we do**
--- MAGIC 1. **+ New → ETL pipeline**. Name `session4_inventory`, catalog `workspace`, schema `session4_practice`, empty SQL file.
--- MAGIC 2. Paste the pipeline file. **Settings → Configuration**: `source_path` = `/Volumes/workspace/session4_practice/raw_files/`.
+-- MAGIC 1. **+ New → ETL pipeline**. Name `session4_inventory`, catalog and schema from **Your paths** (`workspace`, `session4_practice`), empty SQL file.
+-- MAGIC 2. Paste the pipeline file. **Settings → Configuration**: `source_path` = the value from **Your paths** (`/Volumes/workspace/session4_practice/raw_files/`).
 -- MAGIC 3. **Dry run**: the graph appears, no data written. Then **Run pipeline** *immediately*, and explain the code while serverless starts (it can take a few minutes).
 -- MAGIC
 -- MAGIC **What we say, while it starts** (scroll through the file top to bottom)
--- MAGIC - **Bronze**: `STREAM read_files(...)` reads only new files from the volume, infers the columns, and adds the file name and time. Nothing is cleaned here.
--- MAGIC - **Silver**: clear types, and six **expectations** (data quality rules). No `ON VIOLATION` = warn: keep the row and count it. `DROP ROW` = leave it out and count it. `FAIL UPDATE` would stop the run on the first bad row (commented out, and it records no metrics).
+-- MAGIC - **Bronze**: `STREAM read_files(...)` is Auto Loader. It keeps every source row, reads only files it has not seen yet (since its checkpoint), infers the columns, and adds the file name and time. Nothing is cleaned here. A full refresh replays all files.
+-- MAGIC - **Silver**: clear types, and six **expectations** (data quality rules). No `ON VIOLATION` = warn: keep the row and count it. `DROP ROW` = leave it out and count it. `FAIL UPDATE` (commented out): the first bad row fails that flow and the pipeline update fails; flows that do not depend on it may still finish. It records no metrics.
 -- MAGIC - **DROP ROW is not a quarantine**: dropped rows are not stored anywhere else. Bronze still has them.
 -- MAGIC - **AUTO CDC**: `KEYS` = which report this is (store + day + product). `SEQUENCE BY submitted_at` = which version is newest, even if files arrive out of order. `APPLY AS DELETE WHEN` = a void removes the report.
 -- MAGIC - The same flow twice: **SCD Type 1** keeps only the latest; **SCD Type 2** keeps every version with `__START_AT` / `__END_AT`.
@@ -159,7 +160,7 @@
 -- MAGIC **Jump to:** notebook 02 Part 4 (job steps), then notebook 01 Part D (live drop)
 -- MAGIC
 -- MAGIC **What we do**
--- MAGIC 1. **Jobs & Pipelines → Create → Job** `session4_inventory_job` · task type **Pipeline** → `session4_inventory` · trigger **File arrival** on `/Volumes/workspace/session4_practice/raw_files/` · **Job notifications → Failure** → your email.
+-- MAGIC 1. **Jobs & Pipelines → Create → Job** `session4_inventory_job` · task type **Pipeline** → `session4_inventory` · trigger **File arrival** on the path printed in notebook 02 Part 4 (`/Volumes/workspace/session4_practice/raw_files/`) · **Job notifications → Failure** → your email.
 -- MAGIC 2. Upload `inventory_batch_3.csv` to the volume. Within a few minutes the job starts by itself (file arrival is checked about once a minute). Fallback: click **Run now** on the job.
 -- MAGIC 3. When it is green: the graph shows **291** rows into bronze: only the new file. Re-run notebook 02 3a-3b: wasted is **5**, history has **3** versions. 3d: Tokyo Treats is now **6.9 %**.
 -- MAGIC
@@ -184,8 +185,7 @@
 -- MAGIC **Poll:** *"Want a deeper hands-on session?"* (yes, in person / yes, virtual / send me the files)
 -- MAGIC
 -- MAGIC **Links to share in the chat**
--- MAGIC - Participant guide: https://github.com/omriaf/databricks_workshop/tree/main/sessions/04-lakeflow
--- MAGIC - Pipeline file: https://github.com/omriaf/databricks_workshop/blob/main/sessions/04-lakeflow/pipeline/inventory_pipeline.sql
+-- MAGIC - Participant guide and all files: https://github.com/omriaf/databricks_workshop/tree/main/sessions/04-lakeflow (resolves once Session 4 is merged to `main`; check before the session)
 
 -- COMMAND ----------
 

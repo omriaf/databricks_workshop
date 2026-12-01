@@ -2,9 +2,10 @@
 -- Paste this whole file into ONE pipeline: New → ETL pipeline.
 -- Pipeline settings: default catalog = workspace, default schema = session4_practice,
 -- and one configuration value: source_path = /Volumes/workspace/session4_practice/raw_files/
--- (if your catalog is not called workspace, change it in those two settings only, not here).
+-- Notebook 01 prints these values for your catalog. Nothing in this file needs editing.
 
--- BRONZE · a streaming table: each new file is read once, rows are kept exactly as they came.
+-- BRONZE · a streaming table: keeps every source row as it came. Each run reads only the files it has
+-- not seen yet (tracked in its checkpoint). A full refresh replays all files from the start.
 CREATE OR REFRESH STREAMING TABLE bronze_inventory
 COMMENT 'Added in Session 4. Raw franchise inventory reports, one row per CSV line, as uploaded.'
 AS SELECT *,
@@ -21,7 +22,8 @@ CREATE OR REFRESH STREAMING TABLE silver_inventory (
   CONSTRAINT not_in_future       EXPECT (report_date <= current_date())                             ON VIOLATION DROP ROW,
   CONSTRAINT known_store         EXPECT (franchiseID BETWEEN 3000000 AND 3000047),
   CONSTRAINT counts_add_up       EXPECT (sold_units + wasted_units <= baked_units)
-  -- FAIL UPDATE stops the whole update on the first bad row (and records no metrics). Example only:
+  -- FAIL UPDATE: the first bad row fails this flow and the pipeline update; flows that do not
+  -- depend on it may still finish. It records no metrics. Example only, not active:
   -- , CONSTRAINT valid_operation EXPECT (operation IN ('UPSERT', 'DELETE')) ON VIOLATION FAIL UPDATE
 )
 COMMENT 'Added in Session 4. Typed inventory reports. Rows that break a DROP ROW rule are left out.'

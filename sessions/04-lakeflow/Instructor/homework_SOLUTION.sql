@@ -43,7 +43,7 @@
 -- MAGIC GROUP BY ALL;
 -- MAGIC ```
 -- MAGIC
--- MAGIC **Expected:** 48 rows. Portland 93.5 % (1620 / 1515) is the highest known city · Seattle 92.0 % (2811 / 2587, two stores) · Las Vegas and San Francisco 91.0 % are the lowest · Unknown store 94.9 % (39 / 37).
+-- MAGIC **Expected:** 48 rows. Portland 93.5 % (sold ÷ baked = 1515 / 1620) is the highest known city · Seattle 92.0 % (2587 / 2811, two stores) · Las Vegas and San Francisco 91.0 % are the lowest · Unknown store 94.9 % (37 / 39).
 -- MAGIC
 -- MAGIC Common mistakes: an inner `JOIN` (the unknown store silently disappears, as in Session 2), or grouping by `f.name` instead of `f.city` (Seattle splits into two rows).
 
