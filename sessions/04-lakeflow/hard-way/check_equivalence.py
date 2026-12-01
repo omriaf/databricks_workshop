@@ -2,22 +2,23 @@
 
     python3 sessions/04-lakeflow/hard-way/check_equivalence.py
 
-Standard library only, no Databricks. It replays the three CSV batches through a Python model of the
-hand-written notebooks, micro-batch by micro-batch:
-  02  the six rules (NULL counts as failed), drop vs warn, per-batch quality metrics
-  03  SCD1: newest per key in the batch, applied only if strictly newer, voids kept as tombstones
-      SCD2: skip events at/before the stored watermark (parked as late), timeline = open version + new events,
-            null-safe change detection, lead() for valid_to, close + insert
-  04  the three gold aggregates
-and compares the result with
-  (a) a model of AUTO CDC that sees every event in global submitted_at order (the logic of
-      scripts/verify_and_simulate.py), and
-  (b) the figures printed by scripts/verify_and_simulate.py itself (parsed from its output).
-Scenarios: the session flow, one file per micro-batch, small micro-batches, replays (retries), and files out of order.
-Exits non-zero if an expected match fails. The out-of-order divergence of SCD2 is expected and reported.
+Standard library only, no Databricks. It replays the three CSV files through a Python model of the
+hand-written notebooks, job run by job run and micro-batch by micro-batch:
+  02  the six rules (NULL counts as failed), drop vs warn, per-batch quality metrics, idempotent appends
+  03  SCD1: newest event per key in the micro-batch, applied only if strictly newer (submitted_at, report_id),
+            voids kept as tombstones
+      SCD2: rebuilt at the end of every run from ALL silver events: lag() change detection, lead() for valid_to
+and compares, after every job run, with
+  (a) a model of AUTO CDC that sees every event in sequence order (the logic of scripts/verify_and_simulate.py),
+  (b) the figures printed by scripts/verify_and_simulate.py itself (parsed from its output) whenever exactly
+      files {1, 2} or {1, 2, 3} have been read: 1150 / 1155 and 1439 / 1446.
+Also checks that the three gold SELECTs in 04_gold.py are the pipeline's materialized-view queries, word for word.
+Every scenario is required: any file order, one or many micro-batches, and retries must give the same result.
+Exits non-zero if a check fails.
 """
 import csv
 import datetime as dt
+import itertools
 import os
 import re
 import subprocess
@@ -33,10 +34,12 @@ VALUES = ("report_id", "baked_units", "sold_units", "wasted_units", "supplierID"
 FAILED = []
 
 
-def check(cond, msg):
-    print(("PASS  " if cond else "FAIL  ") + msg)
+def check(cond, msg, quiet=False):
+    if not cond or not quiet:
+        print(("PASS  " if cond else "FAIL  ") + msg)
     if not cond:
         FAILED.append(msg)
+    return cond
 
 
 # ---------- input: bronze rows per file, typed like 01 (explicit schema) + 02 (casts) ----------
@@ -76,125 +79,88 @@ RULES = [  # same order and conditions as 02_silver_quality.py / the pipeline
 ]
 
 
+def passes(r):
+    return all(p(r) for _, a, p in RULES if a == "drop")
+
+
 def key(r):
     return tuple(r[k] for k in KEYS)
 
 
-def order(r):  # ORDER BY submitted_at, report_id
+def seq(r):  # the hand-written sequence: ORDER BY submitted_at, report_id
     return (r["submitted_at"], r["report_id"])
 
 
 # ---------- model of the hand-written job ----------
 class HandWritten:
     def __init__(self):
-        self.silver, self.metrics, self.late = [], [], []
-        self.current = {}   # key -> row (+ is_deleted)  = inventory_current_with_tombstones
-        self.history = []   # rows with valid_from / valid_to
-        self.done_batches = set()  # txnVersion bookkeeping for the appends
+        self.silver, self.metrics = [], []
+        self.current = {}    # key -> row + is_deleted = inventory_current_with_tombstones
+        self.history = []    # inventory_history, rebuilt at the end of every run
+        self.committed = set()  # (table, batch_id) already appended: txnAppId / txnVersion
 
-    # 02 · foreachBatch over bronze
-    def silver_batch(self, batch_id, bronze_rows):
-        kept = [r for r in bronze_rows if all(p(r) for _, a, p in RULES if a == "drop")]
-        if ("silver", batch_id) not in self.done_batches:  # txnAppId/txnVersion: a retried append is skipped
-            self.done_batches.add(("silver", batch_id))
+    def silver_batch(self, batch_id, bronze_rows):  # 02 · foreachBatch over bronze
+        kept = [r for r in bronze_rows if passes(r)]
+        if batch_id not in self.committed:  # a retried append is skipped by Delta
+            self.committed.add(batch_id)
             self.silver.extend(kept)
             for name, action, p in RULES:
                 self.metrics.append(dict(batch_id=batch_id, rule=name, action=action,
-                                         failed_records=sum(not p(r) for r in bronze_rows),
-                                         input_rows=len(bronze_rows), output_rows=len(kept)))
+                                         failed_records=sum(not p(r) for r in bronze_rows)))
         return kept
 
-    # 03 · foreachBatch over silver
-    def cdc_batch(self, batch_id, events):
-        # SCD1 MERGE: newest per key in the batch (QUALIFY row_number), applied only if strictly newer
+    def scd1_batch(self, events):  # 03 · foreachBatch over silver: QUALIFY newest per key, then guarded MERGE
         newest = {}
         for e in events:
-            if key(e) not in newest or order(e) > order(newest[key(e)]):
+            if key(e) not in newest or seq(e) > seq(newest[key(e)]):
                 newest[key(e)] = e
         for k, s in newest.items():
             t = self.current.get(k)
-            if t is None or s["submitted_at"] > t["submitted_at"]:
+            if t is None or seq(s) > seq(t):
                 self.current[k] = dict(s, is_deleted=s["operation"] == "DELETE")
 
-        # SCD2: watermark, late events (append with txnVersion), plan, MERGE
-        keys = {key(e) for e in events}
-        wm = {}
-        for h in self.history:
-            if key(h) in keys:
-                v = h["valid_to"] or h["valid_from"]
-                wm[key(h)] = max(wm.get(key(h), v), v)
-        late = [e for e in events if key(e) in wm and e["submitted_at"] <= wm[key(e)]]
-        if ("late", batch_id) not in self.done_batches:
-            self.done_batches.add(("late", batch_id))
-            self.late.extend(late)
-        fresh = [e for e in events if key(e) not in wm or e["submitted_at"] > wm[key(e)]]
-        timeline = defaultdict(list)
-        for e in fresh:
-            timeline[key(e)].append(dict(e, is_stored=False))
-        for h in self.history:
-            if h["valid_to"] is None and key(h) in timeline:
-                timeline[key(h)].append(dict({c: h[c] for c in KEYS + VALUES}, submitted_at=h["valid_from"],
-                                             operation="UPSERT", is_stored=True, _row=h))
-        for tl in timeline.values():
-            tl.sort(key=order)
-            changes, prev = [], None
-            for ev in tl:  # null-safe change detection against the event just before (lag)
-                same = (prev is not None and ev["operation"] == "UPSERT" and prev["operation"] == "UPSERT"
-                        and all(ev[c] == prev[c] for c in VALUES))  # Python == on None is null-safe, like <=>
-                if not same:
-                    changes.append(ev)
-                prev = ev
-            for i, ev in enumerate(changes):
-                nxt = changes[i + 1]["submitted_at"] if i + 1 < len(changes) else None
-                if ev["is_stored"] and nxt is not None:
-                    ev["_row"]["valid_to"] = nxt  # WHEN MATCHED: close the open version
-                elif not ev["is_stored"] and ev["operation"] == "UPSERT":
-                    self.history.append(dict({c: ev[c] for c in KEYS + VALUES}, submitted_at=ev["submitted_at"],
-                                             valid_from=ev["submitted_at"], valid_to=nxt))
+    def rebuild_history(self):  # 03 · CREATE OR REPLACE TABLE inventory_history AS ... over all of silver
+        per_key = defaultdict(list)
+        for r in self.silver:
+            per_key[key(r)].append(r)
+        self.history = []
+        for evs in per_key.values():
+            evs = sorted(evs, key=seq)
+            changes = [e for i, e in enumerate(evs)  # lag(): drop an UPSERT that repeats the previous UPSERT exactly
+                       if not (i > 0 and e["operation"] == "UPSERT" and evs[i - 1]["operation"] == "UPSERT"
+                               and all(e[c] == evs[i - 1][c] for c in VALUES))]  # == on None is null-safe, like <=>
+            for i, e in enumerate(changes):  # lead(): valid_to = next change; DELETE closes, adds no version
+                if e["operation"] == "UPSERT":
+                    self.history.append(dict({c: e[c] for c in KEYS + VALUES}, valid_from=e["submitted_at"],
+                                             valid_to=changes[i + 1]["submitted_at"] if i + 1 < len(changes) else None))
 
-    def visible_current(self):
+    def visible_current(self):  # the view inventory_current: WHERE NOT is_deleted
         return {k: r for k, r in self.current.items() if not r["is_deleted"]}
 
 
-def run(plan):
-    """plan: list of micro-batches; each is a list of (file, slice) or 'replay' markers.
-    Every micro-batch of bronze flows through silver and CDC as one micro-batch (as with availableNow and tiny files)."""
-    m = HandWritten()
-    log = []  # (batch_id, bronze rows) for replays
-    for step in plan:
-        if step[0] == "replay":
-            batch_id = step[1]
-            rows = log[batch_id]
-        else:
-            batch_id = len(log)
-            rows = [r for f, sl in step for r in FILES[f][sl]]
-            log.append(rows)
-        kept = m.silver_batch(batch_id, rows)
-        m.cdc_batch(batch_id, kept)
-    return m
-
-
-# ---------- reference: AUTO CDC sees all events in global sequence order ----------
+# ---------- reference: AUTO CDC sees all events in sequence order ----------
 def reference(files):
-    bronze = [r for f in files for r in FILES[f]]
-    silver = [r for r in bronze if all(p(r) for _, a, p in RULES if a == "drop")]
+    bronze = [r for f in sorted(files) for r in FILES[f]]
+    silver = [r for r in bronze if passes(r)]
     events = defaultdict(list)
     for r in silver:
         events[key(r)].append(r)
     current, history = {}, []
     for k, evs in events.items():
-        evs.sort(key=order)
+        evs.sort(key=lambda r: r["submitted_at"])  # SEQUENCE BY submitted_at (no ties in this data, checked below)
         for i, r in enumerate(evs):
             if r["operation"] == "UPSERT":
-                history.append(dict({c: r[c] for c in KEYS + VALUES}, submitted_at=r["submitted_at"],
-                                    valid_from=r["submitted_at"], valid_to=evs[i + 1]["submitted_at"] if i + 1 < len(evs) else None))
+                end = evs[i + 1]["submitted_at"] if i + 1 < len(evs) else None
+                history.append(dict({c: r[c] for c in KEYS + VALUES}, valid_from=r["submitted_at"], valid_to=end))
         if evs[-1]["operation"] == "UPSERT":
             current[k] = evs[-1]
     failed = {n: sum(not p(r) for r in bronze) for n, _, p in RULES}
     return dict(silver=silver, current=current, history=history, failed=failed)
 
 
-def gold(current):
+def gold_measures(current):
+    """Keys and aggregate measures (baked, sold, wasted) of the three gold tables. The joined name columns and the
+    rounded rate are not modelled: they come from the same SQL in both versions (checked word for word below)."""
     out = {}
     for name, kf in (("store_day", lambda r: (r["franchiseID"], r["report_date"])),
                      ("product", lambda r: r["product"]), ("supplier", lambda r: r["supplierID"])):
@@ -226,80 +192,122 @@ for label, section in re.findall(r"=== (FIRST RUN|AFTER THE LIVE DROP)[^=]*===\n
                      r"\(open versions: (\d+)\)", section)
     tot = re.search(r"total baked=(\d+) sold=(\d+) wasted=(\d+)", section)
     sd = re.search(r"gold_waste_by_store_day rows: (\d+)", section)
-    SIM["first" if label == "FIRST RUN" else "after"] = dict(
+    SIM[frozenset({1, 2}) if label == "FIRST RUN" else frozenset({1, 2, 3})] = dict(
         silver=int(nums[1]), current=int(nums[2]), history=int(nums[3]), open=int(nums[4]),
         total=tuple(int(x) for x in tot.groups()), store_day=int(sd[1]))
-check(set(SIM) == {"first", "after"}, f"parsed verify_and_simulate.py figures: {SIM}")
+check(len(SIM) == 2, "parsed verify_and_simulate.py figures: " + "; ".join(
+    f"files {sorted(k)}: current {v['current']}, history {v['history']} ({v['open']} open)" for k, v in SIM.items()))
+
+# ---------- static checks ----------
+silver_all = [r for f in (1, 2, 3) for r in FILES[f] if passes(r)]
+ties = defaultdict(int)
+for r in silver_all:
+    ties[(key(r), r["submitted_at"])] += 1
+check(all(n == 1 for n in ties.values()),
+      "no two silver events of the same key share a submitted_at: the (submitted_at, report_id) tie-break "
+      "gives the same result as the pipeline's SEQUENCE BY submitted_at")
 
 
-def summary(m):
-    cur = m.visible_current()
-    t = [sum(r[c] for r in cur.values()) for c in ("baked_units", "sold_units", "wasted_units")]
-    return dict(silver=len(m.silver), current=len(cur), history=len(m.history),
-                open=sum(h["valid_to"] is None for h in m.history), total=tuple(t), store_day=len(gold(cur)["store_day"]))
+def normalize(sql):
+    return " ".join(sql.replace("{SCHEMA}.", "").split())
 
 
-def compare(name, m, files, sim_label=None, expect_history_equal=True):
-    ref = reference(files)
-    s = summary(m)
-    print(f"\n--- {name} ---\n      hand-written: {s} | tombstones: {sum(r['is_deleted'] for r in m.current.values())} "
-          f"| late events parked: {len(m.late)}")
-    if sim_label:
-        check(s == SIM[sim_label], f"{name}: counts and totals equal verify_and_simulate.py ({sim_label})")
-    check(cur_set(m.visible_current()) == cur_set(ref["current"]), f"{name}: inventory_current identical row by row")
-    check(gold(m.visible_current()) == gold(ref["current"]), f"{name}: all three gold tables identical")
-    failed = defaultdict(int)
-    for x in m.metrics:
-        failed[x["rule"]] += x["failed_records"]
-    check(dict(failed) == ref["failed"], f"{name}: quality_metrics totals {dict(failed)}")
-    same_hist = hist_set(m.history) == hist_set(ref["history"])
-    if expect_history_equal:
-        check(same_hist, f"{name}: inventory_history identical version by version")
-    else:
-        missing = [h for h in hist_set(ref["history"]) if h not in hist_set(m.history)]
-        extra = [h for h in hist_set(m.history) if h not in hist_set(ref["history"])]
-        print(f"INFO  {name}: inventory_history differs from AUTO CDC, as documented: "
-              f"{len(m.history)} vs {len(ref['history'])} rows; missing {len(missing)}, different {len(extra)}")
-        for h in missing:
-            print(f"      AUTO CDC has      {h[3]} {h[0]} {h[1]} {h[2]} from {h[8]} to {h[9]}")
-        for h in extra:
-            print(f"      hand-written has  {h[3]} {h[0]} {h[1]} {h[2]} from {h[8]} to {h[9]}")
-        for e in m.late:
-            print(f"      parked as late:   {e['report_id']} submitted_at={e['submitted_at']}")
-        check(not same_hist and len(m.late) > 0, f"{name}: the divergence is caught in cdc_late_events, not silent")
-    return s
+pipeline_sql = open(os.path.join(SESSION, "pipeline", "inventory_pipeline.sql"), encoding="utf-8").read()
+gold_py = open(os.path.join(HERE, "04_gold.py"), encoding="utf-8").read()
+for name in ("gold_waste_by_store_day", "gold_waste_by_product", "gold_waste_by_supplier"):
+    mv = re.search(rf"MATERIALIZED VIEW {name}\nCOMMENT '[^']*'\nAS (.*?GROUP BY ALL);", pipeline_sql, re.S)
+    hw = re.search(rf'"{name}": f"""\n(.*?GROUP BY ALL)"""', gold_py, re.S)
+    check(bool(mv and hw) and normalize(mv[1]) == normalize(hw[1]),
+          f"04_gold.py {name}: same SELECT as the pipeline's materialized view (joins, names, unknown fallbacks, rounding)")
+
+
+# ---------- scenarios ----------
+def run_scenario(name, runs):
+    """runs: list of job runs; a run is a list of steps; a step is a micro-batch [(file, slice), ...] or
+    ("retry", batch_id): the task fails after committing that micro-batch and the job runs it again."""
+    m, log, files_read, all_ok = HandWritten(), [], set(), True
+    for n, steps in enumerate(runs, start=1):
+        for step in steps:
+            if step[0] == "retry":
+                m.silver_batch(step[1], log[step[1]])  # skipped: already committed
+                m.scd1_batch([r for r in log[step[1]] if passes(r)])  # the MERGE runs again
+                m.rebuild_history()
+            else:
+                rows = [r for f, sl in step for r in FILES[f][sl]]
+                log.append(rows)
+                kept = m.silver_batch(len(log) - 1, rows)
+                m.scd1_batch(kept)
+                for f, sl in step:
+                    if sl == ALL or sl.stop >= len(FILES[f]):
+                        files_read.add(f)
+        m.rebuild_history()
+        ref = reference(files_read)
+        cur = m.visible_current()
+        t = tuple(sum(r[c] for r in cur.values()) for c in ("baked_units", "sold_units", "wasted_units"))
+        got = dict(silver=len(m.silver), current=len(cur), history=len(m.history),
+                   open=sum(h["valid_to"] is None for h in m.history), total=t,
+                   store_day=len(gold_measures(cur)["store_day"]))
+        failed = defaultdict(int)
+        for x in m.metrics:
+            failed[x["rule"]] += x["failed_records"]
+        label = f"{name} · run {n} (files read: {sorted(files_read)})"
+        results = [
+            check(cur_set(cur) == cur_set(ref["current"]), f"{label}: inventory_current row by row", quiet=True),
+            check(hist_set(m.history) == hist_set(ref["history"]), f"{label}: inventory_history version by version", quiet=True),
+            check(gold_measures(cur) == gold_measures(ref["current"]), f"{label}: gold keys + measures", quiet=True),
+            check(dict(failed) == ref["failed"], f"{label}: quality_metrics totals", quiet=True),
+        ]
+        if frozenset(files_read) in SIM:
+            results.append(check(got == SIM[frozenset(files_read)], f"{label}: equals verify_and_simulate.py {got}", quiet=True))
+        all_ok &= all(results)
+        print(f"{'PASS' if all(results) else 'FAIL'}  {label}: current {got['current']}, history {got['history']} "
+              f"({got['open']} open), store-days {got['store_day']}, tombstones {sum(r['is_deleted'] for r in m.current.values())}"
+              + ("  = pipeline" if frozenset(files_read) in SIM and all(results) else ""))
+    return all_ok
 
 
 ALL = slice(None)
-print("Hand-written job vs declarative pipeline")
 
-# 1 · The session: batches 1 + 2 are both in the volume on the first run, then the live drop.
-m = run([[(1, ALL), (2, ALL)]])
-compare("session, first run (files 1+2 in one micro-batch)", m, (1, 2), "first")
-m = run([[(1, ALL), (2, ALL)], [(3, ALL)]])
-compare("session, after the live drop (file 3)", m, (1, 2, 3), "after")
+
+def whole(*fs):
+    return [(f, ALL) for f in fs]
+
+
+def chunks(f, size):
+    return [[(f, slice(i, i + size))] for i in range(0, len(FILES[f]), size)]
+
+
+print("\nHand-written job vs declarative pipeline (every scenario must match):")
+scenarios = []
+# The session: files 1 and 2 are in the volume for the first run, in either order, then the live drop.
+scenarios.append(("session 1+2 in one micro-batch, then 3", [[whole(1, 2)], [whole(3)]]))
+scenarios.append(("session 2+1 in one micro-batch, then 3", [[whole(2, 1)], [whole(3)]]))
+# Every file order, one file per micro-batch, one job run per file (e.g. the file-arrival trigger).
+for order in itertools.permutations((1, 2, 3)):
+    scenarios.append((f"order {'-'.join(map(str, order))}, a run per file", [[whole(f)] for f in order]))
+# The orders asked for by the review, as one run with one micro-batch per file.
+for order in ((1, 2, 3), (2, 1, 3), (3, 2, 1), (2, 3, 1)):
+    scenarios.append((f"order {'-'.join(map(str, order))}, one run, a micro-batch per file", [[whole(f) for f in order]]))
+# Small micro-batches (97 rows): keys and corrections split across batches, in two orders.
+scenarios.append(("97-row micro-batches, order 1-2-3", [sum((chunks(f, 97) for f in (1, 2)), []), chunks(3, 97)]))
+scenarios.append(("97-row micro-batches, order 3-2-1", [chunks(3, 97), sum((chunks(f, 97) for f in (2, 1)), [])]))
+# Retries: every micro-batch runs twice (task retry after the commit), also out of order.
+scenarios.append(("retries, order 1-2-3", [[whole(1), ("retry", 0), whole(2), ("retry", 1), ("retry", 0)],
+                                           [whole(3), ("retry", 2)]]))
+scenarios.append(("retries, order 2-3-1", [[whole(2), ("retry", 0)], [whole(3), ("retry", 1), ("retry", 0)],
+                                           [whole(1), ("retry", 2)]]))
+passed = sum(run_scenario(n, r) for n, r in scenarios)
+check(passed == len(scenarios), f"{passed} of {len(scenarios)} scenarios match the pipeline in every run")
+
+# The story key after all three files.
+m = HandWritten()
+for f in (3, 1, 2):
+    m.scd1_batch(m.silver_batch(f, FILES[f]))
+m.rebuild_history()
 story = sorted((h for h in m.history if key(h) == (3000001, dt.date(2026, 11, 24), "Golden Gate Ginger")),
                key=lambda h: h["valid_from"])
 check([h["report_id"] for h in story] == ["R000295", "R001156", "R001449"] and story[-1]["valid_to"] is None,
-      "story key has 3 versions R000295 → R001156 → R001449, last one open")
+      "story key (files read 3, 1, 2) has 3 versions R000295 → R001156 → R001449, the last one open")
 
-# 2 · One file per micro-batch (e.g. maxFilesPerTrigger = 1, or one job run per uploaded file).
-m = run([[(1, ALL)], [(2, ALL)]])
-compare("one file per micro-batch, files 1, 2", m, (1, 2), "first")
-m = run([[(1, ALL)], [(2, ALL)], [(3, ALL)]])
-compare("one file per micro-batch, files 1, 2, 3", m, (1, 2, 3), "after")
-
-# 3 · Small micro-batches of 97 rows, in file order: many batches, keys split across them.
-chunks = [[(f, slice(i, i + 97))] for f in (1, 2, 3) for i in range(0, len(FILES[f]), 97)]
-compare(f"{len(chunks)} micro-batches of 97 rows", run(chunks), (1, 2, 3), "after")
-
-# 4 · Retries: every micro-batch replayed once more after it committed (the task retry in the job).
-m = run([[(1, ALL)], ("replay", 0), [(2, ALL)], ("replay", 1), ("replay", 0), [(3, ALL)], ("replay", 2)])
-compare("every micro-batch replayed (task retries)", m, (1, 2, 3), "after")
-
-# 5 · Files out of order: batch 3 is processed before batch 2.
-m = run([[(1, ALL)], [(3, ALL)], [(2, ALL)]])
-compare("files out of order: 1, 3, 2", m, (1, 2, 3), None, expect_history_equal=False)
-
-print("\nALL EXPECTED MATCHES HOLD" if not FAILED else f"\n{len(FAILED)} CHECK(S) FAILED")
+print("\nALL CHECKS PASSED" if not FAILED else f"\n{len(FAILED)} CHECK(S) FAILED")
 sys.exit(1 if FAILED else 0)
