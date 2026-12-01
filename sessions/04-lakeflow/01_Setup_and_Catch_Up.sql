@@ -1,0 +1,228 @@
+-- Databricks notebook source
+-- MAGIC %md
+-- MAGIC # Session 4 · Setup, catch-up and build the pipeline
+-- MAGIC
+-- MAGIC **From Raw to Trusted · 15 December 2026**
+-- MAGIC
+-- MAGIC Bakehouse stores send a report every evening: for each product, how many units they **baked**, **sold** and **wasted**.
+-- MAGIC Sometimes a store finds a mistake and sends a **corrected** report for an earlier day. Sometimes it **voids** a report.
+-- MAGIC Today we turn these raw CSV files into trusted tables with one declarative pipeline.
+-- MAGIC
+-- MAGIC | Part | What you do | Time |
+-- MAGIC | --- | --- | --- |
+-- MAGIC | A | Create the schema `session4_practice` and the volume `raw_files` | 1 min |
+-- MAGIC | B | Upload `inventory_batch_1.csv` and `inventory_batch_2.csv` to the volume (or run the catch-up cell) | 2 min |
+-- MAGIC | C | Build and run the pipeline from `inventory_pipeline.sql` | 10 min |
+-- MAGIC | D | The live drop: add `inventory_batch_3.csv` and run again | 3 min |
+-- MAGIC
+-- MAGIC **Compute:** select **Serverless** at the top right of this notebook. Some cells use Python, so a SQL warehouse is not enough here.
+-- MAGIC
+-- MAGIC **Your catalog:** everything uses the catalog `workspace`. If your catalog has another name (see **Catalog** in the left sidebar), change it in **one place only**: the `catalog` box at the top of this notebook, after you run the first cell.
+-- MAGIC
+-- MAGIC **Safe to re-run.** Nothing here deletes or replaces your work from Sessions 1–3. Everything goes into the new schema `session4_practice`.
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC # Creates the "catalog" box at the top of the notebook. Change it there only if your catalog is not "workspace".
+-- MAGIC dbutils.widgets.text("catalog", "workspace", "Catalog")
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part A · Create the schema and the volume
+-- MAGIC A **schema** groups tables, like a folder. A **volume** is a place in Unity Catalog for files, such as CSVs.
+
+-- COMMAND ----------
+
+USE CATALOG IDENTIFIER(:catalog);
+
+CREATE SCHEMA IF NOT EXISTS session4_practice
+COMMENT 'Added in Session 4. Bakehouse inventory and waste pipeline: raw files, bronze, silver, current, history and gold.';
+
+CREATE VOLUME IF NOT EXISTS session4_practice.raw_files
+COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files. The pipeline reads every file in it.';
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part B · Bring in the raw files: file ingestion with Lakeflow Connect
+-- MAGIC
+-- MAGIC **Lakeflow Connect** is the "ingest" part of Lakeflow. Today we use its simplest form: upload files to a volume.
+-- MAGIC
+-- MAGIC 1. Click **+ New → Add or upload data → Upload files to a volume**.
+-- MAGIC 2. Choose the volume: **workspace → session4_practice → raw_files**.
+-- MAGIC 3. Drag in **`inventory_batch_1.csv`** and **`inventory_batch_2.csv`**. Click **Upload**.
+-- MAGIC 4. Keep **`inventory_batch_3.csv`** for later. It is the "live drop" in Part D.
+-- MAGIC
+-- MAGIC Put only these CSV files in this volume. The pipeline reads **every** file in it.
+-- MAGIC
+-- MAGIC ### Catch-up: no files? Run the next cell
+-- MAGIC Missed the upload, or could not download the files? Run the next cell once. It writes the same two files into your volume (the same bytes as the files on GitHub).
+-- MAGIC You do not need to read the code. It never overwrites a file that is already there.
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC # CATCH-UP · writes inventory_batch_1.csv and inventory_batch_2.csv into your volume. One click, safe to re-run.
+-- MAGIC import os
+-- MAGIC VOLUME = f"/Volumes/{dbutils.widgets.get('catalog')}/session4_practice/raw_files"
+-- MAGIC
+-- MAGIC # --- BEGIN SHARED GENERATOR ---
+-- MAGIC import csv, hashlib, io
+-- MAGIC
+-- MAGIC STORES = range(3000000, 3000048)          # samples.bakehouse.sales_franchises
+-- MAGIC PRODUCTS = {                              # product: (supplierID, base units baked, waste %)
+-- MAGIC     "Golden Gate Ginger":     (4000013, 40, 6),   # Ginger Gems
+-- MAGIC     "Outback Oatmeal":        (4000011, 50, 5),   # Oat Oasis
+-- MAGIC     "Austin Almond Biscotti": (4000002, 30, 4),   # Almond Delights
+-- MAGIC     "Tokyo Tidbits":          (4000016, 45, 7),   # Sesame Seeds
+-- MAGIC     "Pearly Pies":            (4000005, 25, 12),  # Pecan Pleasures
+-- MAGIC     "Orchard Oasis":          (4000015, 35, 8),   # Honey Hives
+-- MAGIC }
+-- MAGIC DAYS = {1: ["2026-11-23", "2026-11-24"], 2: ["2026-11-25", "2026-11-26"], 3: ["2026-11-27"]}
+-- MAGIC COLUMNS = ["report_id", "franchiseID", "report_date", "product", "baked_units", "sold_units",
+-- MAGIC            "wasted_units", "supplierID", "submitted_at", "operation"]
+-- MAGIC
+-- MAGIC def h(*parts):
+-- MAGIC     return int(hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest()[:8], 16)
+-- MAGIC
+-- MAGIC def report(store, day, product):
+-- MAGIC     supplier, base, waste_pct = PRODUCTS[product]
+-- MAGIC     baked = base * (80 + h("size", store) % 60) // 100 + h("b", store, day, product) % 9
+-- MAGIC     wasted = baked * (waste_pct + h("w", store, day, product) % 5 - 2) // 100
+-- MAGIC     sold = baked - wasted - h("l", store, day, product) % 3
+-- MAGIC     secs = h("t", store, day, product) % 10800
+-- MAGIC     stamp = f"{day} {20 + secs // 3600:02d}:{secs // 60 % 60:02d}:{secs % 60:02d}"
+-- MAGIC     return dict(franchiseID=store, report_date=day, product=product, baked_units=baked,
+-- MAGIC                 sold_units=sold, wasted_units=wasted, supplierID=supplier,
+-- MAGIC                 submitted_at=stamp, operation="UPSERT")
+-- MAGIC
+-- MAGIC def fix(row, **changes):
+-- MAGIC     return {**row, **changes}
+-- MAGIC
+-- MAGIC def build_batches():
+-- MAGIC     batches = {b: [report(s, d, p) for d in days for s in STORES for p in PRODUCTS]
+-- MAGIC                for b, days in DAYS.items()}
+-- MAGIC     def find(b, store, day, product):
+-- MAGIC         return next(r for r in batches[b] if (r["franchiseID"], r["report_date"], r["product"]) == (store, day, product))
+-- MAGIC     # Dirty rows (deliberate, see README "Dataset")
+-- MAGIC     d1 = find(1, 3000005, "2026-11-23", "Pearly Pies");    d1.update(wasted_units=d1["baked_units"] + 15, sold_units=0)
+-- MAGIC     d2 = find(1, 3000010, "2026-11-24", "Orchard Oasis");  d2.update(sold_units=d2["baked_units"] - d2["wasted_units"] + 3)
+-- MAGIC     d3 = find(1, 3000020, "2026-11-23", "Tokyo Tidbits");  good_d3 = dict(d3); d3.update(sold_units=-d3["sold_units"])
+-- MAGIC     batches[1].append(report(3000048, "2026-11-23", "Golden Gate Ginger"))                  # unknown store
+-- MAGIC     batches[1].append(fix(report(3000030, "2026-11-24", "Outback Oatmeal"), product=""))     # blank product
+-- MAGIC     batches[2].append(fix(report(3000040, "2026-11-25", "Outback Oatmeal"), report_date="2062-11-25"))  # future date
+-- MAGIC     find(2, 3000015, "2026-11-25", "Austin Almond Biscotti").update(supplierID=4000099)     # unknown supplier
+-- MAGIC     # Corrections and a void (CDC), all for earlier store-day-products
+-- MAGIC     story = find(1, 3000001, "2026-11-24", "Golden Gate Ginger")                            # Tokyo Treats
+-- MAGIC     c2 = find(1, 3000012, "2026-11-23", "Outback Oatmeal")
+-- MAGIC     c3 = find(1, 3000025, "2026-11-24", "Pearly Pies")
+-- MAGIC     c4 = find(1, 3000044, "2026-11-23", "Tokyo Tidbits")
+-- MAGIC     c7 = find(2, 3000033, "2026-11-26", "Austin Almond Biscotti")
+-- MAGIC     batches[2] += [
+-- MAGIC         fix(story, wasted_units=story["wasted_units"] + 5, sold_units=story["sold_units"] - 5, submitted_at="2026-11-25 09:15:00"),
+-- MAGIC         fix(c2, wasted_units=c2["wasted_units"] + 3, sold_units=c2["sold_units"] - 3, submitted_at="2026-11-25 08:40:00"),
+-- MAGIC         fix(c3, baked_units=c3["baked_units"] + 6, sold_units=c3["sold_units"] + 6, submitted_at="2026-11-25 12:02:00"),
+-- MAGIC         fix(c4, wasted_units=c4["wasted_units"] - 2, sold_units=c4["sold_units"] + 2, submitted_at="2026-11-26 10:30:00"),
+-- MAGIC         fix(find(1, 3000007, "2026-11-23", "Outback Oatmeal"), operation="DELETE", submitted_at="2026-11-25 11:11:00"),
+-- MAGIC     ]
+-- MAGIC     batches[3] += [
+-- MAGIC         fix(story, wasted_units=story["wasted_units"] + 3, sold_units=story["sold_units"] - 3, submitted_at="2026-11-27 10:05:00"),
+-- MAGIC         fix(good_d3, submitted_at="2026-11-27 09:00:00"),
+-- MAGIC         fix(c7, wasted_units=c7["wasted_units"] + 4, sold_units=c7["sold_units"] - 4, submitted_at="2026-11-27 11:45:00"),
+-- MAGIC     ]
+-- MAGIC     files, n = {}, 0
+-- MAGIC     for b, rows in batches.items():
+-- MAGIC         out = io.StringIO()
+-- MAGIC         writer = csv.DictWriter(out, fieldnames=COLUMNS, lineterminator="\n")
+-- MAGIC         writer.writeheader()
+-- MAGIC         for row in rows:
+-- MAGIC             n += 1
+-- MAGIC             writer.writerow(dict(row, report_id=f"R{n:06d}"))
+-- MAGIC         files[f"inventory_batch_{b}.csv"] = out.getvalue()
+-- MAGIC     return files
+-- MAGIC # --- END SHARED GENERATOR ---
+-- MAGIC
+-- MAGIC def write_files(names):
+-- MAGIC     for name, text in build_batches().items():
+-- MAGIC         path = f"{VOLUME}/{name}"
+-- MAGIC         if name not in names:
+-- MAGIC             continue
+-- MAGIC         if os.path.exists(path):
+-- MAGIC             print("already there:", path)
+-- MAGIC             continue
+-- MAGIC         with open(path, "w", encoding="utf-8", newline="") as f:
+-- MAGIC             f.write(text)
+-- MAGIC         print("written:      ", path)
+-- MAGIC
+-- MAGIC write_files(["inventory_batch_1.csv", "inventory_batch_2.csv"])
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### Check: what is in the volume?
+-- MAGIC You should see `inventory_batch_1.csv` (about 50 KB) and `inventory_batch_2.csv` (about 50 KB).
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC display(dbutils.fs.ls(f"/Volumes/{dbutils.widgets.get('catalog')}/session4_practice/raw_files/"))
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part C · Build the pipeline (build exactly ONE)
+-- MAGIC
+-- MAGIC **Lakeflow Spark Declarative Pipelines** (formerly DLT): you declare *what* each table is; Lakeflow works out the order, runs it, and checks the data.
+-- MAGIC
+-- MAGIC 1. Click **+ New → ETL pipeline** (or **Jobs & Pipelines → Create → ETL pipeline**). The **Lakeflow Pipelines Editor** opens.
+-- MAGIC 2. Name it `session4_inventory`. Set the default **catalog** to `workspace` and the default **schema** to `session4_practice`.
+-- MAGIC 3. Start with an **empty file** and choose **SQL**.
+-- MAGIC 4. Open [`pipeline/inventory_pipeline.sql`](https://github.com/omriaf/databricks_workshop/blob/main/sessions/04-lakeflow/pipeline/inventory_pipeline.sql) on GitHub, copy everything, and paste it into the empty file.
+-- MAGIC 5. Open the pipeline **Settings** → **Configuration** → **Add configuration**:
+-- MAGIC    - Key: `source_path`
+-- MAGIC    - Value: `/Volumes/workspace/session4_practice/raw_files/` (change `workspace` only if your catalog has another name)
+-- MAGIC 6. Click **Dry run**. It checks the code and draws the graph without writing data. Fix any red message before you go on.
+-- MAGIC 7. Click **Run pipeline**. The first start of serverless compute can take a few minutes. That is normal.
+-- MAGIC
+-- MAGIC **Free Edition:** you can have only one active pipeline of each type, so build only this one. Keep it in **Triggered** mode (runs when you click Run, or when a job starts it). Never switch it to Continuous.
+-- MAGIC
+-- MAGIC ### The words you will see in the graph
+-- MAGIC | Term | In one line |
+-- MAGIC | --- | --- |
+-- MAGIC | **Streaming table** | A table that reads only *new* data each run, and processes each row once. `bronze_inventory`, `silver_inventory` |
+-- MAGIC | **Expectation** | A data quality rule on a table. It can warn (keep and count), drop the row (leave it out and count), or fail the update. |
+-- MAGIC | **CDC** (change data capture) | Applying changes, such as a corrected or voided report, to a table that keeps one row per key. |
+-- MAGIC | **SCD Type 1** | Keep only the latest version of each row. `inventory_current` |
+-- MAGIC | **SCD Type 2** | Keep every version, with `__START_AT` and `__END_AT` showing when each was valid. `inventory_history` |
+-- MAGIC | **Materialized view** | A stored query result over all current data, up to date as of its last refresh. `gold_waste_by_store_day`, `gold_waste_by_product`, `gold_waste_by_supplier` |
+-- MAGIC
+-- MAGIC When the run is green, open **02_Explore_Schedule_and_Homework** to look at the results.
+-- MAGIC
+-- MAGIC **If the run fails:**
+-- MAGIC - *Path does not exist* or `${source_path}` in the error: the configuration in step 5 is missing or has a typo.
+-- MAGIC - *Schema or catalog not found*: run Part A of this notebook first, and check the catalog name in step 2.
+-- MAGIC - *No files found*: run the catch-up cell in Part B.
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part D · The live drop: a new file arrives
+-- MAGIC
+-- MAGIC `inventory_batch_3.csv` has one new day of reports, plus three corrections for earlier days.
+-- MAGIC
+-- MAGIC 1. Upload `inventory_batch_3.csv` to the same volume (**+ New → Add or upload data → Upload files to a volume**), **or** run the next cell.
+-- MAGIC 2. Go back to the pipeline and click **Run pipeline**.
+-- MAGIC 3. Look at the graph: `bronze_inventory` reads **only the new file** (291 rows), not all three. That is what a streaming table does.
+-- MAGIC
+-- MAGIC If the next cell says *run the catch-up cell first*, run the catch-up cell in Part B, then run the next cell again. The catch-up cell skips files that are already there.
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC # LIVE DROP · writes inventory_batch_3.csv into your volume (uses the code from the catch-up cell).
+-- MAGIC try:
+-- MAGIC     write_files(["inventory_batch_3.csv"])
+-- MAGIC except NameError:
+-- MAGIC     print("Run the catch-up cell in Part B first, then run this cell again.")
