@@ -31,6 +31,8 @@ try:
     files = [f.name for f in dbutils.fs.ls(SOURCE_PATH)]
 except Exception as e:
     raise RuntimeError(f"{SOURCE_PATH} not found. Run notebook 01_Setup_and_Catch_Up first (Parts A and B).") from e
+if not files:
+    raise RuntimeError(f"{SOURCE_PATH} is empty. Upload the CSV files (notebook 01, Part B) before running the job.")
 print(f"{len(files)} file(s) in {SOURCE_PATH}: {files}")
 
 # COMMAND ----------
