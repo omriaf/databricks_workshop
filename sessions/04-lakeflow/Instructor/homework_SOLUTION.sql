@@ -1,0 +1,122 @@
+-- Databricks notebook source
+-- MAGIC %md
+-- MAGIC # Session 4 · Homework solution (instructor)
+-- MAGIC
+-- MAGIC Try the homework in `02_Explore_Schedule_and_Homework` first.
+-- MAGIC Tasks 1 and 2 change the **pipeline source file** (`inventory_pipeline.sql` in the Lakeflow Pipelines Editor), not this notebook. Paste the SQL there.
+-- MAGIC Task 3 runs here. **Compute:** Serverless.
+-- MAGIC
+-- MAGIC The expected numbers come from `scripts/verify_and_simulate.py`, which simulates the pipeline on the three CSV files.
+-- MAGIC
+-- MAGIC Run the next cell first. It finds your catalog the same way as notebook 02 (no editing); a name typed in the `catalog` box wins.
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC # --- BEGIN FIND CATALOG ---
+-- MAGIC # FIND YOUR CATALOG · leave the "catalog" box at the top empty and this cell finds it for you.
+-- MAGIC # Type a catalog name in the box only if this cell asks you to, then run the cell again.
+-- MAGIC dbutils.widgets.text("catalog", "", "Catalog (empty = find it)")
+-- MAGIC
+-- MAGIC def _exists(check, name):
+-- MAGIC     try:
+-- MAGIC         return check(name)
+-- MAGIC     except Exception:
+-- MAGIC         return False
+-- MAGIC
+-- MAGIC catalog = dbutils.widgets.get("catalog").strip()
+-- MAGIC if catalog:
+-- MAGIC     if not _exists(spark.catalog.tableExists, f"`{catalog}`.session4_practice.inventory_current"):
+-- MAGIC         raise Exception(f"Catalog '{catalog}' has no table session4_practice.inventory_current. "
+-- MAGIC                         "Check the name in the 'catalog' box, or empty the box to find it automatically.")
+-- MAGIC else:
+-- MAGIC     all_catalogs = [row[0] for row in spark.sql("SHOW CATALOGS").collect()]
+-- MAGIC     with_schema = [c for c in all_catalogs if _exists(spark.catalog.databaseExists, f"`{c}`.session4_practice")]
+-- MAGIC     with_table = [c for c in with_schema if _exists(spark.catalog.tableExists, f"`{c}`.session4_practice.inventory_current")]
+-- MAGIC     if len(with_table) == 1:
+-- MAGIC         catalog = with_table[0]
+-- MAGIC     elif len(with_table) > 1 or (not with_table and len(with_schema) > 1):
+-- MAGIC         raise Exception("More than one catalog has session4_practice: " + ", ".join(with_table or with_schema)
+-- MAGIC                         + ". Type the right one in the 'catalog' box at the top, then run this cell again.")
+-- MAGIC     elif with_schema:
+-- MAGIC         raise Exception(f"Catalog '{with_schema[0]}' has session4_practice but no inventory_current table yet. "
+-- MAGIC                         "Run the pipeline first (notebook 01, Part C), then run this cell again.")
+-- MAGIC     else:
+-- MAGIC         raise Exception("No catalog has the schema session4_practice yet. "
+-- MAGIC                         "Run notebook 01 and the pipeline first, then run this cell again.")
+-- MAGIC
+-- MAGIC spark.sql("USE CATALOG IDENTIFIER(:c)", args={"c": catalog})
+-- MAGIC spark.sql("USE SCHEMA session4_practice")
+-- MAGIC print(f"Using catalog: {catalog} · schema: session4_practice")
+-- MAGIC # --- END FIND CATALOG ---
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Task 1 · `known_supplier` (warn)
+-- MAGIC
+-- MAGIC Add one line to the `CONSTRAINT` list of `silver_inventory` in the pipeline file. Put a comma after the line before it:
+-- MAGIC
+-- MAGIC ```sql
+-- MAGIC   CONSTRAINT counts_add_up       EXPECT (sold_units + wasted_units <= baked_units),
+-- MAGIC   CONSTRAINT known_supplier      EXPECT (supplierID BETWEEN 4000000 AND 4000026)
+-- MAGIC ```
+-- MAGIC
+-- MAGIC **Answers**
+-- MAGIC - After a normal **Run pipeline**: **0** failed records (or no numbers). No new files arrived, so the streaming table checked no rows.
+-- MAGIC - After **Full refresh all**: **1** failed record: `R000671` (store `3000015`, 2026-11-25, Austin Almond Biscotti, supplier `4000099`). It is a warn rule, so the row stays; silver has **1447** rows.
+-- MAGIC - **Why different:** a streaming table processes each row once. A new rule applies to new rows only. A full refresh re-reads all files from the start, so every row is checked again. (Use full refresh with care in production: it reprocesses everything.)
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Task 2 · `gold_sell_through_by_city`
+-- MAGIC
+-- MAGIC Add this to the end of the pipeline file, then **Dry run** and **Run pipeline**:
+-- MAGIC
+-- MAGIC ```sql
+-- MAGIC CREATE OR REFRESH MATERIALIZED VIEW gold_sell_through_by_city
+-- MAGIC COMMENT 'Added in Session 4 (homework). Units sold as a percent of units baked, per city.'
+-- MAGIC AS SELECT COALESCE(f.city, 'Unknown store') AS city, f.country,
+-- MAGIC   SUM(c.baked_units) AS baked_units, SUM(c.sold_units) AS sold_units,
+-- MAGIC   ROUND(100 * SUM(c.sold_units) / SUM(c.baked_units), 1) AS sell_through_pct
+-- MAGIC FROM inventory_current c
+-- MAGIC LEFT JOIN samples.bakehouse.sales_franchises f ON c.franchiseID = f.franchiseID
+-- MAGIC GROUP BY ALL;
+-- MAGIC ```
+-- MAGIC
+-- MAGIC **Expected:** 48 rows. Portland 93.5 % (sold ÷ baked = 1515 / 1620) is the highest known city · Seattle 92.0 % (2587 / 2811, two stores) · Las Vegas and San Francisco 91.0 % are the lowest · Unknown store 94.9 % (37 / 39).
+-- MAGIC
+-- MAGIC Common mistakes: an inner `JOIN` (the unknown store silently disappears, as in Session 2), or grouping by `f.name` instead of `f.city` (Seattle splits into two rows).
+
+-- COMMAND ----------
+
+-- Check Task 2 (run after the pipeline has the new view). The first cell already chose your catalog and schema.
+SELECT * FROM gold_sell_through_by_city ORDER BY sell_through_pct DESC;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Task 3 · How many reports were corrected at least once?
+-- MAGIC **Expected: 5.** Tokyo Treats (`3000001`) 24 November Golden Gate Ginger has 3 versions; `3000012` 23 Nov Outback Oatmeal, `3000025` 24 Nov Pearly Pies, `3000033` 26 Nov Austin Almond Biscotti and `3000044` 23 Nov Tokyo Tidbits have 2 each.
+-- MAGIC
+-- MAGIC **Why not `3000020` (23 Nov, Tokyo Tidbits)?** Its first report (`R000124`) had negative sold units and was dropped by `non_negative_counts`, so it never reached silver. Only the corrected report (`R001450`, batch 3) did, so the history has one version.
+
+-- COMMAND ----------
+
+SELECT COUNT(*) AS corrected_reports
+FROM (
+  SELECT franchiseID, report_date, product
+  FROM inventory_history
+  GROUP BY ALL
+  HAVING COUNT(*) > 1
+);
+
+-- COMMAND ----------
+
+-- The details: every key with more than one version
+SELECT franchiseID, report_date, product, COUNT(*) AS versions
+FROM inventory_history
+GROUP BY ALL
+HAVING COUNT(*) > 1
+ORDER BY versions DESC, franchiseID;
