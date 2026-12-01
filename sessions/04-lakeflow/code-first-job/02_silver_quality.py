@@ -1,6 +1,6 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Hard way · 02 · Silver and data quality, by hand
+# MAGIC # Code-first Job · 02 · Silver and data quality, written explicitly
 # MAGIC
 # MAGIC In the pipeline, six `CONSTRAINT ... EXPECT (...)` lines did three jobs: drop bad rows, keep-and-count warn rows,
 # MAGIC and record the numbers in the event log, shown in the **Data quality** tab.
@@ -16,11 +16,11 @@
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_hard_way"
-CHECKPOINT = f"/Volumes/{catalog}/session4_hard_way/checkpoints/silver_inventory"
+SCHEMA = f"{catalog}.session4_code_first"
+CHECKPOINT = f"/Volumes/{catalog}/session4_code_first/checkpoints/silver_inventory"
 BRONZE, SILVER, METRICS = f"{SCHEMA}.bronze_inventory", f"{SCHEMA}.silver_inventory", f"{SCHEMA}.quality_metrics"
 # A stable id for idempotent writes (see below). Change it if you ever delete only the checkpoint.
-APP_ID = "session4_hard_way.silver.v1"
+APP_ID = "session4_code_first.silver.v1"
 
 # COMMAND ----------
 

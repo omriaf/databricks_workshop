@@ -1,10 +1,10 @@
-# Session 4 · The hard way: the same pipeline, built by hand
+# Session 4 · Code-first: the same pipeline, written by hand as a PySpark Job
 
 **Optional.** The presenter demos this, usually with a run done before the session. You can download it and try it yourself after the session.
 
-In the session we built one declarative pipeline in about 70 lines of SQL ([`../pipeline/inventory_pipeline.sql`](../pipeline/inventory_pipeline.sql)). This folder does **the same work** with ordinary PySpark notebooks run as a **Lakeflow Job**: Auto Loader, `foreachBatch`, `MERGE INTO`, and tables we create and manage ourselves. The goal is to see what Lakeflow Spark Declarative Pipelines (SDP) did for us. The hand-written way also has real advantages, listed below.
+In the session we built one declarative pipeline in about 70 lines of SQL ([`../pipeline/inventory_pipeline.sql`](../pipeline/inventory_pipeline.sql)). This folder does **the same work** with ordinary PySpark notebooks run as a **Lakeflow Job**: Auto Loader, `foreachBatch`, `MERGE INTO`, and tables we create and manage ourselves. The goal is to compare what Lakeflow Spark Declarative Pipelines (SDP) handles for you with what a code-first Job writes explicitly. Each approach has real advantages, listed below.
 
-The job reads the same raw files (`/Volumes/workspace/session4_practice/raw_files/`) and writes **only** to its own schema, `workspace.session4_hard_way`. If your catalog is not `workspace`, you set it once: the job's `catalog` parameter. It never touches `session4_practice` or the pipeline's tables, so the two sets of results can be compared side by side.
+The job reads the same raw files (`/Volumes/workspace/session4_practice/raw_files/`) and writes **only** to its own schema, `workspace.session4_code_first`. If your catalog is not `workspace`, you set it once: the job's `catalog` parameter. It never touches `session4_practice` or the pipeline's tables, so the two sets of results can be compared side by side.
 
 ## Files
 
@@ -12,10 +12,10 @@ The job reads the same raw files (`/Volumes/workspace/session4_practice/raw_file
 |---|---|---|
 | [`00_setup.py`](00_setup.py) | `setup` | Checks the raw volume exists. Creates the schema, the `checkpoints` volume, and the SCD Type 1 target table and view. Safe to re-run. |
 | [`01_bronze_autoloader.py`](01_bronze_autoloader.py) | `bronze_autoloader` | Auto Loader (`cloudFiles`) reads new CSV files with an explicit schema and `_rescued_data`, adds `source_file` and `ingested_at`. `trigger(availableNow=True)`. |
-| [`02_silver_quality.py`](02_silver_quality.py) | `silver_quality` | Casts the columns and applies the six rules by hand: 4 drop rows, 2 warn. Writes `silver_inventory` and our own `quality_metrics` table (one row per rule per micro-batch). |
+| [`02_silver_quality.py`](02_silver_quality.py) | `silver_quality` | Casts the columns and applies the six rules in code: 4 drop rows, 2 warn. Writes `silver_inventory` and our own `quality_metrics` table (one row per rule per micro-batch). |
 | [`03_cdc_scd1_scd2.py`](03_cdc_scd1_scd2.py) | `cdc_scd1_scd2` | SCD Type 1 incrementally: `foreachBatch` with a `MERGE` that applies only newer events, with tombstones for voids (`inventory_current`). SCD Type 2 by a **full rebuild every run** from all silver events (`inventory_history`, `valid_from` / `valid_to`). |
 | [`04_gold.py`](04_gold.py) | `gold` | Rebuilds the three gold tables with `CREATE OR REPLACE TABLE ... AS SELECT`, using the same queries as the pipeline's materialized views. |
-| [`99_reset.py`](99_reset.py) | not in the job | Drops the schema `session4_hard_way`, including the checkpoints, so you can run the demo again. Has a `confirm` box. |
+| [`99_reset.py`](99_reset.py) | not in the job | Drops the schema `session4_code_first`, including the checkpoints, so you can run the demo again. Has a `confirm` box. |
 | [`job_definition.yaml`](job_definition.yaml) | | The same job as a Declarative Automation Bundles (DABs) resource. For presenters; keep it next to the notebooks (paths are relative to it). Not for pasting into the Jobs UI: attendees use the UI steps below. |
 | [`check_equivalence.py`](check_equivalence.py) | | Presenter check, standard library only: the hand-written logic gives the same numbers as the pipeline. |
 | [`count_lines.py`](count_lines.py) | | Counts the code lines used in the table below. |
@@ -33,14 +33,14 @@ Each task waits for the one before it (`depends_on`). The job runs on serverless
 
 Before you start, run notebook `01_Setup_and_Catch_Up` Parts A and B, so the raw files are in `/Volumes/workspace/session4_practice/raw_files/`. You do not need the pipeline for this job.
 
-**1 · Import the notebooks.** Download the six `.py` files (`00`–`04` and `99`): open each file and click **Download raw file**. In Databricks, create a folder `session4_hard_way` in your home folder, then **Import → File** and import the six files into it. Each file opens as a notebook. Its workspace path is `/Workspace/Users/<your email>/session4_hard_way/<notebook name>`, for example `/Workspace/Users/<your email>/session4_hard_way/01_bronze_autoloader`.
+**1 · Import the notebooks.** Download the six `.py` files (`00`–`04` and `99`): open each file and click **Download raw file**. In Databricks, create a folder `session4_code_first` in your home folder, then **Import → File** and import the six files into it. Each file opens as a notebook. Its workspace path is `/Workspace/Users/<your email>/session4_code_first/<notebook name>`, for example `/Workspace/Users/<your email>/session4_code_first/01_bronze_autoloader`.
 
 **2 · Create the job.**
 
-1. Click **Jobs & Pipelines** in the left sidebar → **Create** → **Job**. Name it `session4_hard_way_job`.
-2. First task: **Task name** `setup`, **Type** Notebook, **Source** Workspace, **Path** the absolute workspace path of your imported notebook, `/Workspace/Users/<your email>/session4_hard_way/00_setup` (pick it with the file browser). Compute is **Serverless**. Click **Create task**.
-3. Click **+ Add task → Notebook**: name `bronze_autoloader`, path `/Workspace/Users/<your email>/session4_hard_way/01_bronze_autoloader`, **Depends on** `setup`. Click **Create task**.
-4. Do the same for `silver_quality` (`…/session4_hard_way/02_silver_quality`, depends on `bronze_autoloader`), `cdc_scd1_scd2` (`…/03_cdc_scd1_scd2`, depends on `silver_quality`) and `gold` (`…/04_gold`, depends on `cdc_scd1_scd2`).
+1. Click **Jobs & Pipelines** in the left sidebar → **Create** → **Job**. Name it `session4_code_first_job`.
+2. First task: **Task name** `setup`, **Type** Notebook, **Source** Workspace, **Path** the absolute workspace path of your imported notebook, `/Workspace/Users/<your email>/session4_code_first/00_setup` (pick it with the file browser). Compute is **Serverless**. Click **Create task**.
+3. Click **+ Add task → Notebook**: name `bronze_autoloader`, path `/Workspace/Users/<your email>/session4_code_first/01_bronze_autoloader`, **Depends on** `setup`. Click **Create task**.
+4. Do the same for `silver_quality` (`…/session4_code_first/02_silver_quality`, depends on `bronze_autoloader`), `cdc_scd1_scd2` (`…/03_cdc_scd1_scd2`, depends on `silver_quality`) and `gold` (`…/04_gold`, depends on `cdc_scd1_scd2`).
 5. Open the `cdc_scd1_scd2` task → **Retries** → **Add**: 2 retries, wait 1 minute between them.
 6. In the job's right-hand panel: under **Parameters** add `catalog` = `workspace` (change it if your catalog has another name; this one value reaches every notebook's `catalog` box). Under **Job notifications** add your email for **Failure**. Under **Advanced settings**, keep **Maximum concurrent runs** at 1.
 7. Optional: **Add trigger → File arrival**, storage location `/Volumes/workspace/session4_practice/raw_files/` (use your catalog name instead of `workspace` if it differs). Pause it after the session.
@@ -62,9 +62,9 @@ The same as the pipeline (from `scripts/verify_and_simulate.py`; checked by `che
 
 `quality_metrics`, summed: `has_product` 1, `non_negative_counts` 1, `waste_within_baked` 1, `not_in_future` 1, `known_store` 1, `counts_add_up` 2. `inventory_current_with_tombstones` holds one extra row, the voided report, with `is_deleted = true`.
 
-## What SDP did for you, and what you wrote by hand
+## What the declarative pipeline handles vs what the code-first Job writes explicitly
 
-| Topic | Declarative pipeline (SDP) | The hard way (this job) |
+| Topic | Declarative pipeline (SDP) | Code-first Job (this folder) |
 |---|---|---|
 | **Checkpoints** | Created, stored and managed for you. **Full refresh** resets them with the tables. | We choose a path per stream (`checkpoints` volume) and must delete checkpoints *and* tables together to start over (`99_reset`). |
 | **Schema** | `read_files` infers the column types; tables are created from the query. | We write the schema in 01 and the target-table DDL in 00, and keep the MERGE column lists in step with both. |
@@ -72,7 +72,7 @@ The same as the pipeline (from `scripts/verify_and_simulate.py`; checked by `che
 | **Retries** | Built into each pipeline update. | Task retries in the job. They are only safe because every write is idempotent: `txnAppId` / `txnVersion` for appends, a newer-only guard we wrote for the MERGE, and a deterministic history rebuild. |
 | **Data quality** | One `CONSTRAINT ... EXPECT` line per rule; counts in the event log and the **Data quality** tab. | We evaluate the rules, filter the rows, and write our own `quality_metrics` table. No built-in UI. |
 | **CDC order and deletes** | `AUTO CDC ... SEQUENCE BY submitted_at` (or `SEQUENCE BY STRUCT(...)` for a tie-breaker), `APPLY AS DELETE WHEN ...`. Out-of-order events are handled; tombstones are kept for a configurable time (default 2 days), then cleaned up. | Dedupe in the batch, a `(submitted_at, report_id)` guard in the MERGE, tombstones we keep for ever, and a view to hide them. |
-| **SCD Type 2 history** | `STORED AS SCD TYPE 2`: `__START_AT` / `__END_AT` maintained **incrementally**, also when events arrive out of order; `TRACK HISTORY ON` picks which columns create a version. | Rebuilt from **all** silver events every run with `lag` / `lead` and null-safe change detection. Correct for any file order, but every run reads the whole silver table. Doing it incrementally would mean splitting versions and repairing neighbours' `valid_to` by hand. |
+| **SCD Type 2 history** | `STORED AS SCD TYPE 2`: `__START_AT` / `__END_AT` maintained **incrementally**, also when events arrive out of order; `TRACK HISTORY ON` picks which columns create a version. | Rebuilt from **all** silver events every run with `lag` / `lead` and null-safe change detection. Correct for any file order, but every run reads the whole silver table. Doing it incrementally would mean splitting versions and repairing neighbours' `valid_to` in our own code. |
 | **Incremental gold** | Materialized views; on serverless they can refresh incrementally. | `CREATE OR REPLACE TABLE`: a full recompute on every run. |
 | **Lineage and graph** | The pipeline graph shows every table and its row counts; lineage in Unity Catalog. | The job graph shows tasks, not tables. Unity Catalog still records table lineage, but the data flow lives in our code. |
 | **Monitoring** | Event log: every update, flow, row count and expectation. | The job's **Runs** page (task status and duration), our `quality_metrics` table, and whatever we print. |
@@ -82,11 +82,11 @@ The same as the pipeline (from `scripts/verify_and_simulate.py`; checked by `che
 | | Code lines |
 |---|---|
 | `pipeline/inventory_pipeline.sql` (the whole pipeline) | **72** |
-| Hard way, task logic only: the 5 job notebooks (`00` 26 · `01` 34 · `02` 68 · `03` 74 · `04` 33) | **235** (3.3×) |
-| Hard way, deployable job: the 5 notebooks + `job_definition.yaml` (51) | **286** (4.0×) |
+| Code-first Job, task logic only: the 5 job notebooks (`00` 26 · `01` 34 · `02` 68 · `03` 74 · `04` 33) | **235** (3.3×) |
+| Code-first Job, deployable: the 5 notebooks + `job_definition.yaml` (51) | **286** (4.0×) |
 | Not counted: `99_reset.py` (8), and the clicks of the job's UI setup | |
 
-**Method** (`python3 count_lines.py`): for the SQL file, a code line is a non-blank line that does not start with `--`. For the YAML, a non-blank line that does not start with `#`. For the notebooks, Python's tokenizer decides: a line counts if it holds code, so `# MAGIC` markdown, `# COMMAND` separators and `#` comments do not count, and every line of a SQL string inside `spark.sql(...)` does. The notebooks include a few lines that display check results; the pipeline needs none, because the UI shows them. The gold queries are the same in both versions, so most of the difference is in silver (the quality metrics) and the CDC task. The CDC task is short only because it rebuilds the history from scratch; an incremental, out-of-order-safe SCD Type 2 by hand would be much longer.
+**Method** (`python3 count_lines.py`): for the SQL file, a code line is a non-blank line that does not start with `--`. For the YAML, a non-blank line that does not start with `#`. For the notebooks, Python's tokenizer decides: a line counts if it holds code, so `# MAGIC` markdown, `# COMMAND` separators and `#` comments do not count, and every line of a SQL string inside `spark.sql(...)` does. The notebooks include a few lines that display check results; the pipeline needs none, because the UI shows them. The gold queries are the same in both versions, so most of the difference is in silver (the quality metrics) and the CDC task. The CDC task is short only because it rebuilds the history from scratch; an incremental, out-of-order-safe SCD Type 2 written yourself would be much longer.
 
 ### What the hand-written version does better
 
@@ -114,8 +114,8 @@ These are documented in the notebooks too:
 ## Presenter checks (no Databricks needed)
 
 ```bash
-python3 sessions/04-lakeflow/hard-way/check_equivalence.py   # same numbers as the pipeline, any file order
-python3 sessions/04-lakeflow/hard-way/count_lines.py         # the code-line table above
+python3 sessions/04-lakeflow/code-first-job/check_equivalence.py   # same numbers as the pipeline, any file order
+python3 sessions/04-lakeflow/code-first-job/count_lines.py         # the code-line table above
 ```
 
 `check_equivalence.py` runs a Python model of the notebooks' logic, not the notebooks themselves. After every job run it compares current, history (version by version), the gold keys and measures, and the quality totals with a model of AUTO CDC, and with the numbers of `scripts/verify_and_simulate.py` whenever files 1 + 2 or 1 + 2 + 3 have been read. Its 16 scenarios, all required to match: the session flow (files 1 + 2 in one micro-batch in either order, then 3), all six file orders with one run per file, the orders 1-2-3, 2-1-3, 3-2-1 and 2-3-1 with one micro-batch per file, 97-row micro-batches, and task retries that replay committed micro-batches. It also checks that the three gold queries in `04_gold.py` are the pipeline's materialized-view queries word for word (joins, names, unknown fallbacks, rounding are therefore the same).

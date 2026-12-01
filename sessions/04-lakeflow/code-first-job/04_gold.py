@@ -1,19 +1,19 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Hard way · 04 · Gold tables
+# MAGIC # Code-first Job · 04 · Gold tables
 # MAGIC
 # MAGIC The same three queries as the pipeline's materialized views, saved as plain tables with `CREATE OR REPLACE TABLE ... AS SELECT`.
 # MAGIC
 # MAGIC **This is a full recompute on every run:** every row of `inventory_current` is read again, even if only one report changed.
 # MAGIC A materialized view in a serverless pipeline can often refresh **incrementally** (only what changed), and the pipeline
-# MAGIC decides that for you. Doing that by hand would mean tracking changes (for example with Change Data Feed) and merging
+# MAGIC decides that for you. Doing that in your own code would mean tracking changes (for example with Change Data Feed) and merging
 # MAGIC each aggregate ourselves. For three small tables, a full recompute is the honest choice.
 
 # COMMAND ----------
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_hard_way"
+SCHEMA = f"{catalog}.session4_code_first"
 
 # COMMAND ----------
 
@@ -43,7 +43,7 @@ GROUP BY ALL""",
 }
 
 for name, query in GOLD.items():
-    spark.sql(f"CREATE OR REPLACE TABLE {SCHEMA}.{name} COMMENT 'Added in Session 4. Hard way: full recompute every run.' AS {query}")
+    spark.sql(f"CREATE OR REPLACE TABLE {SCHEMA}.{name} COMMENT 'Added in Session 4. Code-first Job: full recompute every run.' AS {query}")
     print("rebuilt", name)
 
 # COMMAND ----------

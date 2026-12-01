@@ -1,10 +1,10 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Hard way · 03 · Corrections and voids (CDC), SCD Type 1 and Type 2, by hand
+# MAGIC # Code-first Job · 03 · Corrections and voids (CDC), SCD Type 1 and Type 2, written explicitly
 # MAGIC
 # MAGIC In the pipeline this was two `AUTO CDC INTO ... KEYS (...) SEQUENCE BY submitted_at` flows, about 8 lines each.
 # MAGIC AUTO CDC keeps both tables up to date **incrementally**, and gets the result right even when files arrive out of order.
-# MAGIC By hand we do it in two different ways, because the two tables need different amounts of work:
+# MAGIC In code we do it in two different ways, because the two tables need different amounts of work:
 # MAGIC
 # MAGIC | Table | How we build it | Order of the files |
 # MAGIC | --- | --- | --- |
@@ -13,7 +13,7 @@
 # MAGIC
 # MAGIC **Why not update the history incrementally too?** A late, older event belongs in the *middle* of a key's history:
 # MAGIC it must split an existing version in two and fix the `valid_to` of its neighbours. That is exactly the work AUTO CDC
-# MAGIC does for you. Writing it by hand is long and easy to get wrong, so we trade cost for correctness: this task reads all
+# MAGIC does for you. Writing it yourself is long and easy to get wrong, so we trade cost for correctness: this task reads all
 # MAGIC of silver every run. Fine for 1,447 rows; for a large table it gets slower and more expensive every day.
 # MAGIC
 # MAGIC **Sequence.** We order events by `submitted_at`, and break a tie between two events of the same key with the same
@@ -33,8 +33,8 @@
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_hard_way"
-CHECKPOINT = f"/Volumes/{catalog}/session4_hard_way/checkpoints/cdc"
+SCHEMA = f"{catalog}.session4_code_first"
+CHECKPOINT = f"/Volumes/{catalog}/session4_code_first/checkpoints/cdc"
 SILVER = f"{SCHEMA}.silver_inventory"
 CURRENT = f"{SCHEMA}.inventory_current_with_tombstones"
 HISTORY = f"{SCHEMA}.inventory_history"
@@ -106,7 +106,7 @@ query.awaitTermination()
 UNCHANGED = " AND ".join(f"{c} <=> prev_{c}" for c in VALUES)
 SCD2_REBUILD = f"""
 CREATE OR REPLACE TABLE {HISTORY}
-COMMENT 'Added in Session 4. SCD Type 2 by hand: every version, valid_from / valid_to (the pipeline calls them __START_AT / __END_AT). Rebuilt every run.'
+COMMENT 'Added in Session 4. SCD Type 2, hand-written rebuild: every version, valid_from / valid_to (the pipeline calls them __START_AT / __END_AT). Rebuilt every run.'
 AS
 WITH compared AS (
   SELECT {COLS}, submitted_at, operation,

@@ -1,6 +1,6 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Hard way · 01 · Bronze with Auto Loader
+# MAGIC # Code-first Job · 01 · Bronze with Auto Loader
 # MAGIC
 # MAGIC In the pipeline this was one statement: `CREATE OR REFRESH STREAMING TABLE bronze_inventory AS SELECT ... FROM STREAM read_files(...)`.
 # MAGIC Here we write the stream ourselves with **Auto Loader** (`cloudFiles`), and we choose:
@@ -14,9 +14,9 @@
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_hard_way"
+SCHEMA = f"{catalog}.session4_code_first"
 SOURCE_PATH = f"/Volumes/{catalog}/session4_practice/raw_files/"
-CHECKPOINT = f"/Volumes/{catalog}/session4_hard_way/checkpoints/bronze_inventory"
+CHECKPOINT = f"/Volumes/{catalog}/session4_code_first/checkpoints/bronze_inventory"
 BRONZE = f"{SCHEMA}.bronze_inventory"
 
 # COMMAND ----------

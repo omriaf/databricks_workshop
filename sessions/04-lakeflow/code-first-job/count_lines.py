@@ -1,6 +1,6 @@
 """Count code lines: the declarative pipeline vs the hand-written job (standard library only).
 
-    python3 sessions/04-lakeflow/hard-way/count_lines.py
+    python3 sessions/04-lakeflow/code-first-job/count_lines.py
 
 Method
 - SQL (../pipeline/inventory_pipeline.sql): a code line is a line that is not blank and does not start with `--`
@@ -50,10 +50,10 @@ if __name__ == "__main__":
     for f in JOB_TASKS:
         n = py_lines(os.path.join(HERE, f))
         total += n
-        print(f"{'hard-way/' + f:38s} {n:4d}")
-    print(f"{'hard-way, task logic (5 notebooks)':38s} {total:4d}  ({total / sql:.1f}x the pipeline)")
+        print(f"{'code-first-job/' + f:38s} {n:4d}")
+    print(f"{'code-first-job, the 5 job tasks':38s} {total:4d}  ({total / sql:.1f}x the pipeline)")
     y = yaml_lines(os.path.join(HERE, JOB_YAML))
-    print(f"{'hard-way/' + JOB_YAML:38s} {y:4d}")
-    print(f"{'hard-way, deployable job (+ YAML)':38s} {total + y:4d}  ({(total + y) / sql:.1f}x the pipeline)")
+    print(f"{'code-first-job/' + JOB_YAML:38s} {y:4d}")
+    print(f"{'code-first-job, deployable (+ YAML)':38s} {total + y:4d}  ({(total + y) / sql:.1f}x the pipeline)")
     for f in EXTRA:
-        print(f"{'hard-way/' + f:38s} {py_lines(os.path.join(HERE, f)):4d}  (not a job task; the pipeline's 'Full refresh all')")
+        print(f"{'code-first-job/' + f:38s} {py_lines(os.path.join(HERE, f)):4d}  (not a job task; the pipeline's 'Full refresh all')")

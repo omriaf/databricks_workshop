@@ -1,8 +1,8 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Hard way · 99 · Reset (start the demo again)
+# MAGIC # Code-first Job · 99 · Reset (start the demo again)
 # MAGIC
-# MAGIC Drops the whole schema `session4_hard_way`: every table, the view, and the `checkpoints` volume with its files.
+# MAGIC Drops the whole schema `session4_code_first`: every table, the view, and the `checkpoints` volume with its files.
 # MAGIC Without the checkpoints the streams forget which files they read, so the next job run starts from the first file.
 # MAGIC
 # MAGIC The pipeline's equivalent is one button: **Full refresh all**. Here it is a notebook, and you must remember to
@@ -13,9 +13,9 @@
 # COMMAND ----------
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
-dbutils.widgets.dropdown("confirm", "no", ["no", "yes"], "Really drop session4_hard_way?")
+dbutils.widgets.dropdown("confirm", "no", ["no", "yes"], "Really drop session4_code_first?")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_hard_way"
+SCHEMA = f"{catalog}.session4_code_first"
 
 # COMMAND ----------
 

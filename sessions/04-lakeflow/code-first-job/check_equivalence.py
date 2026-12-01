@@ -1,6 +1,6 @@
 """Presenter-only: does the hand-written job give the same numbers as the declarative pipeline?
 
-    python3 sessions/04-lakeflow/hard-way/check_equivalence.py
+    python3 sessions/04-lakeflow/code-first-job/check_equivalence.py
 
 Standard library only, no Databricks. It replays the three CSV files through a Python model of the
 hand-written notebooks, job run by job run and micro-batch by micro-batch:

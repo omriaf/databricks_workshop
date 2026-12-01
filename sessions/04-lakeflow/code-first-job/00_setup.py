@@ -1,11 +1,11 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Hard way · 00 · Setup
+# MAGIC # Code-first Job · 00 · Setup
 # MAGIC
-# MAGIC **Session 4 · the "hard way" contrast.** This job does the same work as `../pipeline/inventory_pipeline.sql`,
-# MAGIC but by hand, with PySpark notebooks run as a Lakeflow Job. This first task prepares everything the other tasks need.
+# MAGIC **Session 4 · the code-first comparison.** This job does the same work as `../pipeline/inventory_pipeline.sql`,
+# MAGIC written as a code-first PySpark Job: notebooks run as a Lakeflow Job. This first task prepares everything the other tasks need.
 # MAGIC
-# MAGIC - Creates the schema `session4_hard_way`. Nothing here touches `session4_practice` or the pipeline's tables.
+# MAGIC - Creates the schema `session4_code_first`. Nothing here touches `session4_practice` or the pipeline's tables.
 # MAGIC - Creates a volume `checkpoints`. A **checkpoint** is the stream's memory: which files and rows it has already processed.
 # MAGIC   The declarative pipeline keeps checkpoints for you. Here we choose where they live, and we must delete them to start over.
 # MAGIC - Creates the SCD Type 1 target table up front, because `MERGE INTO` needs an existing table.
@@ -17,7 +17,7 @@
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_hard_way"
+SCHEMA = f"{catalog}.session4_code_first"
 SOURCE_PATH = f"/Volumes/{catalog}/session4_practice/raw_files/"
 
 # COMMAND ----------
@@ -47,16 +47,16 @@ print(f"{len(files)} file(s) in {SOURCE_PATH}: {files}")
 # COMMAND ----------
 
 spark.sql(f"""CREATE SCHEMA IF NOT EXISTS {SCHEMA}
-COMMENT 'Added in Session 4. The hard way: the inventory pipeline rebuilt by hand as a Lakeflow Job.'""")
+COMMENT 'Added in Session 4. Code-first: the inventory pipeline written as a PySpark Lakeflow Job.'""")
 
 spark.sql(f"""CREATE VOLUME IF NOT EXISTS {SCHEMA}.checkpoints
-COMMENT 'Added in Session 4. Streaming checkpoints of the hard-way job. Deleted by 99_reset.'""")
+COMMENT 'Added in Session 4. Streaming checkpoints of the code-first job. Deleted by 99_reset.'""")
 
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {SCHEMA}.inventory_current_with_tombstones (
   report_id STRING, franchiseID BIGINT, report_date DATE, product STRING,
   baked_units INT, sold_units INT, wasted_units INT, supplierID BIGINT,
   submitted_at TIMESTAMP, is_deleted BOOLEAN
-) COMMENT 'Added in Session 4. SCD Type 1 by hand: latest report per key, voids kept as tombstones.'""")
+) COMMENT 'Added in Session 4. SCD Type 1, hand-written MERGE: latest report per key, voids kept as tombstones.'""")
 
 spark.sql(f"""CREATE OR REPLACE VIEW {SCHEMA}.inventory_current
 COMMENT 'Added in Session 4. Current report per store, day and product (SCD Type 1), tombstones hidden.'
