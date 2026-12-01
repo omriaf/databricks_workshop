@@ -8,6 +8,8 @@ Method
 - Python notebooks: Python's own tokenizer decides. A line counts if a token other than a comment, newline,
   indent or dedent starts or continues on it. So `# MAGIC` markdown, `# COMMAND ----------` separators and `#` comments
   do not count, and every line of a multi-line SQL string inside `spark.sql(...)` does count (it is code).
+- YAML (job_definition.yaml): a line that is not blank and does not start with `#`. Reported as a second total,
+  "deployable job": the 5 task notebooks plus the job definition.
 """
 import io
 import os
@@ -17,12 +19,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PIPELINE = os.path.join(os.path.dirname(HERE), "pipeline", "inventory_pipeline.sql")
 JOB_TASKS = ["00_setup.py", "01_bronze_autoloader.py", "02_silver_quality.py", "03_cdc_scd1_scd2.py", "04_gold.py"]
 EXTRA = ["99_reset.py"]
+JOB_YAML = "job_definition.yaml"
 SKIP = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER}
 
 
 def sql_lines(path):
     with open(path, encoding="utf-8") as fh:
         return sum(1 for line in fh if line.strip() and not line.strip().startswith("--"))
+
+
+def yaml_lines(path):
+    with open(path, encoding="utf-8") as fh:
+        return sum(1 for line in fh if line.strip() and not line.strip().startswith("#"))
 
 
 def py_lines(path):
@@ -43,6 +51,9 @@ if __name__ == "__main__":
         n = py_lines(os.path.join(HERE, f))
         total += n
         print(f"{'hard-way/' + f:38s} {n:4d}")
-    print(f"{'hard-way, the 5 job tasks':38s} {total:4d}  ({total / sql:.1f}x the pipeline)")
+    print(f"{'hard-way, task logic (5 notebooks)':38s} {total:4d}  ({total / sql:.1f}x the pipeline)")
+    y = yaml_lines(os.path.join(HERE, JOB_YAML))
+    print(f"{'hard-way/' + JOB_YAML:38s} {y:4d}")
+    print(f"{'hard-way, deployable job (+ YAML)':38s} {total + y:4d}  ({(total + y) / sql:.1f}x the pipeline)")
     for f in EXTRA:
         print(f"{'hard-way/' + f:38s} {py_lines(os.path.join(HERE, f)):4d}  (not a job task; the pipeline's 'Full refresh all')")

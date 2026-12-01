@@ -4,19 +4,19 @@
 
 In the session we built one declarative pipeline in about 70 lines of SQL ([`../pipeline/inventory_pipeline.sql`](../pipeline/inventory_pipeline.sql)). This folder does **the same work** with ordinary PySpark notebooks run as a **Lakeflow Job**: Auto Loader, `foreachBatch`, `MERGE INTO`, and tables we create and manage ourselves. The goal is to see what Lakeflow Spark Declarative Pipelines (SDP) did for us. The hand-written way also has real advantages, listed below.
 
-The job reads the same raw files (`/Volumes/workspace/session4_practice/raw_files/`) and writes **only** to its own schema, `workspace.session4_hard_way`. It never touches `session4_practice` or the pipeline's tables, so the two sets of results can be compared side by side.
+The job reads the same raw files (`/Volumes/workspace/session4_practice/raw_files/`) and writes **only** to its own schema, `workspace.session4_hard_way`. If your catalog is not `workspace`, you set it once: the job's `catalog` parameter. It never touches `session4_practice` or the pipeline's tables, so the two sets of results can be compared side by side.
 
 ## Files
 
 | File | Job task | What it does |
 |---|---|---|
-| [`00_setup.py`](00_setup.py) | `setup` | Checks the raw volume exists. Creates the schema, the `checkpoints` volume, and the CDC target tables and view. Safe to re-run. |
+| [`00_setup.py`](00_setup.py) | `setup` | Checks the raw volume exists. Creates the schema, the `checkpoints` volume, and the SCD Type 1 target table and view. Safe to re-run. |
 | [`01_bronze_autoloader.py`](01_bronze_autoloader.py) | `bronze_autoloader` | Auto Loader (`cloudFiles`) reads new CSV files with an explicit schema and `_rescued_data`, adds `source_file` and `ingested_at`. `trigger(availableNow=True)`. |
 | [`02_silver_quality.py`](02_silver_quality.py) | `silver_quality` | Casts the columns and applies the six rules by hand: 4 drop rows, 2 warn. Writes `silver_inventory` and our own `quality_metrics` table (one row per rule per micro-batch). |
-| [`03_cdc_scd1_scd2.py`](03_cdc_scd1_scd2.py) | `cdc_scd1_scd2` | `foreachBatch` with two `MERGE`s: SCD Type 1 (`inventory_current`, with tombstones for voids) and SCD Type 2 (`inventory_history`, `valid_from` / `valid_to`). Late events go to `cdc_late_events`. |
+| [`03_cdc_scd1_scd2.py`](03_cdc_scd1_scd2.py) | `cdc_scd1_scd2` | SCD Type 1 incrementally: `foreachBatch` with a `MERGE` that applies only newer events, with tombstones for voids (`inventory_current`). SCD Type 2 by a **full rebuild every run** from all silver events (`inventory_history`, `valid_from` / `valid_to`). |
 | [`04_gold.py`](04_gold.py) | `gold` | Rebuilds the three gold tables with `CREATE OR REPLACE TABLE ... AS SELECT`, using the same queries as the pipeline's materialized views. |
 | [`99_reset.py`](99_reset.py) | not in the job | Drops the schema `session4_hard_way`, including the checkpoints, so you can run the demo again. Has a `confirm` box. |
-| [`job_definition.yaml`](job_definition.yaml) | | The same job as code (Jobs YAML / Declarative Automation Bundles). For presenters; attendees use the UI steps below. |
+| [`job_definition.yaml`](job_definition.yaml) | | The same job as a Declarative Automation Bundles (DABs) resource. For presenters; keep it next to the notebooks (paths are relative to it). Not for pasting into the Jobs UI: attendees use the UI steps below. |
 | [`check_equivalence.py`](check_equivalence.py) | | Presenter check, standard library only: the hand-written logic gives the same numbers as the pipeline. |
 | [`count_lines.py`](count_lines.py) | | Counts the code lines used in the table below. |
 
@@ -33,17 +33,17 @@ Each task waits for the one before it (`depends_on`). The job runs on serverless
 
 Before you start, run notebook `01_Setup_and_Catch_Up` Parts A and B, so the raw files are in `/Volumes/workspace/session4_practice/raw_files/`. You do not need the pipeline for this job.
 
-**1 · Import the notebooks.** Download the six `.py` files (`00`–`04` and `99`): open each on GitHub and click **Download raw file**. In Databricks click **Workspace → Import → File** and import them into one folder. Each file opens as a notebook.
+**1 · Import the notebooks.** Download the six `.py` files (`00`–`04` and `99`): open each file and click **Download raw file**. In Databricks, create a folder `session4_hard_way` in your home folder, then **Import → File** and import the six files into it. Each file opens as a notebook. Its workspace path is `/Workspace/Users/<your email>/session4_hard_way/<notebook name>`, for example `/Workspace/Users/<your email>/session4_hard_way/01_bronze_autoloader`.
 
 **2 · Create the job.**
 
 1. Click **Jobs & Pipelines** in the left sidebar → **Create** → **Job**. Name it `session4_hard_way_job`.
-2. First task: **Task name** `setup`, **Type** Notebook, **Source** Workspace, **Path** your `00_setup` notebook. Compute is **Serverless**. Click **Create task**.
-3. Click **+ Add task → Notebook**: name `bronze_autoloader`, path `01_bronze_autoloader`, **Depends on** `setup`. Click **Create task**.
-4. Do the same for `silver_quality` (`02_silver_quality`, depends on `bronze_autoloader`), `cdc_scd1_scd2` (`03_cdc_scd1_scd2`, depends on `silver_quality`) and `gold` (`04_gold`, depends on `cdc_scd1_scd2`).
+2. First task: **Task name** `setup`, **Type** Notebook, **Source** Workspace, **Path** the absolute workspace path of your imported notebook, `/Workspace/Users/<your email>/session4_hard_way/00_setup` (pick it with the file browser). Compute is **Serverless**. Click **Create task**.
+3. Click **+ Add task → Notebook**: name `bronze_autoloader`, path `/Workspace/Users/<your email>/session4_hard_way/01_bronze_autoloader`, **Depends on** `setup`. Click **Create task**.
+4. Do the same for `silver_quality` (`…/session4_hard_way/02_silver_quality`, depends on `bronze_autoloader`), `cdc_scd1_scd2` (`…/03_cdc_scd1_scd2`, depends on `silver_quality`) and `gold` (`…/04_gold`, depends on `cdc_scd1_scd2`).
 5. Open the `cdc_scd1_scd2` task → **Retries** → **Add**: 2 retries, wait 1 minute between them.
-6. In the job's right-hand panel: under **Parameters** add `catalog` = `workspace` (change it if your catalog has another name). Under **Job notifications** add your email for **Failure**. Under **Advanced settings**, keep **Maximum concurrent runs** at 1.
-7. Optional: **Add trigger → File arrival**, storage location `/Volumes/workspace/session4_practice/raw_files/`. Pause it after the session.
+6. In the job's right-hand panel: under **Parameters** add `catalog` = `workspace` (change it if your catalog has another name; this one value reaches every notebook's `catalog` box). Under **Job notifications** add your email for **Failure**. Under **Advanced settings**, keep **Maximum concurrent runs** at 1.
+7. Optional: **Add trigger → File arrival**, storage location `/Volumes/workspace/session4_practice/raw_files/` (use your catalog name instead of `workspace` if it differs). Pause it after the session.
 
 **3 · Run it.** Click **Run now**. Open the run to see the five tasks turn green one by one. Then upload `inventory_batch_3.csv` (or run the catch-up cell for batch 3 in notebook 01) and run the job again.
 
@@ -53,7 +53,7 @@ Before you start, run notebook `01_Setup_and_Catch_Up` Parts A and B, so the raw
 
 ### Expected numbers
 
-The same as the pipeline (from `scripts/verify_and_simulate.py`; checked by `check_equivalence.py`):
+The same as the pipeline (from `scripts/verify_and_simulate.py`; checked by `check_equivalence.py`), whatever order Auto Loader reads the files in:
 
 | After | bronze | silver | `inventory_current` | `inventory_history` (open) | `gold_waste_by_store_day` | total baked / sold / wasted |
 |---|---|---|---|---|---|---|
@@ -69,44 +69,44 @@ The same as the pipeline (from `scripts/verify_and_simulate.py`; checked by `che
 | **Checkpoints** | Created, stored and managed for you. **Full refresh** resets them with the tables. | We choose a path per stream (`checkpoints` volume) and must delete checkpoints *and* tables together to start over (`99_reset`). |
 | **Schema** | `read_files` infers the column types; tables are created from the query. | We write the schema in 01 and the target-table DDL in 00, and keep the MERGE column lists in step with both. |
 | **Order and dependencies** | Worked out from the queries (`FROM STREAM(silver_inventory)`). | We wire 5 tasks with `depends_on`, and each notebook waits for its stream (`awaitTermination`). |
-| **Retries** | Built into each pipeline update. | Task retries in the job. They are only safe because every write is idempotent: `txnAppId` / `txnVersion` for appends, and ordering guards we wrote for the MERGEs. |
+| **Retries** | Built into each pipeline update. | Task retries in the job. They are only safe because every write is idempotent: `txnAppId` / `txnVersion` for appends, a newer-only guard we wrote for the MERGE, and a deterministic history rebuild. |
 | **Data quality** | One `CONSTRAINT ... EXPECT` line per rule; counts in the event log and the **Data quality** tab. | We evaluate the rules, filter the rows, and write our own `quality_metrics` table. No built-in UI. |
-| **CDC order and deletes** | `AUTO CDC ... SEQUENCE BY submitted_at`, `APPLY AS DELETE WHEN ...`. Late, out-of-order events are handled; tombstones are kept for a while, then cleaned up. | Dedupe in the batch, a `submitted_at` guard in the MERGE, tombstones we keep for ever, and a view to hide them. |
-| **SCD Type 2 history** | `STORED AS SCD TYPE 2`: `__START_AT` / `__END_AT` maintained, also when events arrive out of order. | A per-key timeline with `lag` / `lead`, null-safe change detection and a close-and-insert MERGE. An older event that arrives after a newer one is parked in `cdc_late_events`, not inserted. |
+| **CDC order and deletes** | `AUTO CDC ... SEQUENCE BY submitted_at` (or `SEQUENCE BY STRUCT(...)` for a tie-breaker), `APPLY AS DELETE WHEN ...`. Out-of-order events are handled; tombstones are kept for a configurable time (default 2 days), then cleaned up. | Dedupe in the batch, a `(submitted_at, report_id)` guard in the MERGE, tombstones we keep for ever, and a view to hide them. |
+| **SCD Type 2 history** | `STORED AS SCD TYPE 2`: `__START_AT` / `__END_AT` maintained **incrementally**, also when events arrive out of order; `TRACK HISTORY ON` picks which columns create a version. | Rebuilt from **all** silver events every run with `lag` / `lead` and null-safe change detection. Correct for any file order, but every run reads the whole silver table. Doing it incrementally would mean splitting versions and repairing neighbours' `valid_to` by hand. |
 | **Incremental gold** | Materialized views; on serverless they can refresh incrementally. | `CREATE OR REPLACE TABLE`: a full recompute on every run. |
 | **Lineage and graph** | The pipeline graph shows every table and its row counts; lineage in Unity Catalog. | The job graph shows tasks, not tables. Unity Catalog still records table lineage, but the data flow lives in our code. |
-| **Monitoring** | Event log: every update, flow, row count and expectation. | The job's **Runs** page (task status and duration), our `quality_metrics` and `cdc_late_events` tables, and whatever we print. |
+| **Monitoring** | Event log: every update, flow, row count and expectation. | The job's **Runs** page (task status and duration), our `quality_metrics` table, and whatever we print. |
 
 ### Code lines
 
 | | Code lines |
 |---|---|
 | `pipeline/inventory_pipeline.sql` (the whole pipeline) | **72** |
-| Hard way, the 5 job tasks (`00` 31 · `01` 34 · `02` 68 · `03` 112 · `04` 33) | **278** (3.9×) |
-| Not counted: `99_reset.py` (8), `job_definition.yaml`, the job's UI setup | |
+| Hard way, task logic only: the 5 job notebooks (`00` 26 · `01` 34 · `02` 68 · `03` 74 · `04` 33) | **235** (3.3×) |
+| Hard way, deployable job: the 5 notebooks + `job_definition.yaml` (51) | **286** (4.0×) |
+| Not counted: `99_reset.py` (8), and the clicks of the job's UI setup | |
 
-**Method** (`python3 count_lines.py`): for the SQL file, a code line is a non-blank line that does not start with `--`. For the notebooks, Python's tokenizer decides: a line counts if it holds code, so `# MAGIC` markdown, `# COMMAND` separators and `#` comments do not count, and every line of a SQL string inside `spark.sql(...)` does. The notebooks include a few lines that display check results; the pipeline needs none, because the UI shows them. The gold queries are the same in both versions, so most of the difference is in the CDC task.
+**Method** (`python3 count_lines.py`): for the SQL file, a code line is a non-blank line that does not start with `--`. For the YAML, a non-blank line that does not start with `#`. For the notebooks, Python's tokenizer decides: a line counts if it holds code, so `# MAGIC` markdown, `# COMMAND` separators and `#` comments do not count, and every line of a SQL string inside `spark.sql(...)` does. The notebooks include a few lines that display check results; the pipeline needs none, because the UI shows them. The gold queries are the same in both versions, so most of the difference is in silver (the quality metrics) and the CDC task. The CDC task is short only because it rebuilds the history from scratch; an incremental, out-of-order-safe SCD Type 2 by hand would be much longer.
 
 ### What the hand-written version does better
 
-This is not a strawman. There are good reasons to write it this way:
+This is not a strawman, but be precise: SDP is not a closed box either. A pipeline can run custom Python per micro-batch with a **ForEachBatch sink** (`foreach_batch_sink`, Public Preview), for example a `MERGE` into any table or a write to an external system. AUTO CDC has a tie-breaker (`SEQUENCE BY STRUCT(...)`), choice of history columns (`TRACK HISTORY ON`) and a tombstone retention setting. So the real differences are about control, explicitness and orchestration:
 
-- **Full control.** You decide the tie-breaker for equal timestamps, what counts as a change, how long tombstones live, and what happens to late events (here: parked in a table you can query).
-- **Any logic and side effects.** A `foreachBatch` function can call an API, send an alert, write several tables in one step, or run Python libraries on each micro-batch.
-- **Any sink.** Write to tables, files, a message queue or an external database. A pipeline writes to its own tables and supported sinks.
-- **Step-by-step debugging.** Run one cell at a time, look at a temp view, or re-run only the failed task from the job's run page.
-- **Plain building blocks.** The same Auto Loader, Delta `MERGE` and Jobs features work in any notebook or script, with no pipeline-specific concepts.
+- **Every rule is in your code.** Ordering, tie-breaks, what counts as a change, tombstones: you read it, review it and change it in one place, instead of learning what a declarative keyword does. The price is that you also own every bug (see the out-of-order history problem we had to design around).
+- **Task-level orchestration.** Each step is its own job task: you see which step failed, retry only that task, set retries and timeouts per task, and *repair* a run from the failed task.
 - **Mix any task types.** A job can combine notebooks, SQL, dbt, a pipeline, and other jobs in one graph. Many teams use both: pipelines for the data flow, a job around them for the rest.
+- **Step-by-step debugging.** Run one cell at a time on an interactive notebook, look at a temp view, inspect a micro-batch. A pipeline runs as a whole update.
+- **Plain Spark skills.** Auto Loader, Structured Streaming, Delta `MERGE` and Jobs work the same in any notebook or script, with no pipeline-specific concepts to learn.
 
 ## Known limitations of the hand-written version
 
 These are documented in the notebooks too:
 
-1. **Out-of-order history.** If an older event arrives after a newer one was already stored for the same key, SCD Type 1 is still correct. SCD Type 2 cannot insert the event in the middle of the history, so it is parked in `cdc_late_events`. `check_equivalence.py` shows this when batch 3 is processed before batch 2: 2 events parked, 1444 history rows instead of 1446. AUTO CDC would re-order them.
-2. **Tombstones are never cleaned up.** AUTO CDC removes them after a retention period.
-3. **A void for a report never seen** leaves a tombstone in Type 1 and nothing in Type 2. An older UPSERT that arrives later for that key appears in Type 2 only.
-4. **Ties** on `submitted_at` for the same key are broken by `report_id` (highest wins).
-5. **Two MERGEs, not one transaction.** Type 1 and Type 2 commit separately. A failure between them is repaired by the retry, because both are idempotent, but for a moment the two tables can disagree.
+1. **History is a full recompute.** `inventory_history` is rebuilt from all of silver on every run. That is what makes it correct for any file order, and it is cheap for 1,447 rows, but it gets slower every day for a real table. AUTO CDC updates it incrementally.
+2. **Tombstones are never cleaned up.** AUTO CDC removes them after a configurable retention period (default 2 days).
+3. **Ties** on `submitted_at` for the same key are broken by `report_id` (highest wins), in both tables. The pipeline sequences by `submitted_at` only, and the Databricks docs require one distinct change per key per sequence value; the session data has no ties (`check_equivalence.py` checks it), so both give the same result. `SEQUENCE BY STRUCT(submitted_at, report_id)` would give the pipeline the same tie-break.
+4. **Two steps, not one transaction.** The Type 1 `MERGE` and the Type 2 rebuild commit separately. A failure between them is repaired by the retry, because both are safe to run twice, but for a moment the two tables can disagree.
+5. **An exact repeat** of the previous version (same values, including `report_id`) adds no history version by our choice. The session data has none.
 6. **NULL in a rule** (a value that did not fit the schema and went to `_rescued_data`) counts as a failure, by our choice.
 7. **Gold is a full recompute** every run.
 8. **Schema changes** need edits in 00, 01, 02 and 03.
@@ -114,11 +114,11 @@ These are documented in the notebooks too:
 ## Presenter checks (no Databricks needed)
 
 ```bash
-python3 sessions/04-lakeflow/hard-way/check_equivalence.py   # same numbers as the pipeline, batch by batch
+python3 sessions/04-lakeflow/hard-way/check_equivalence.py   # same numbers as the pipeline, any file order
 python3 sessions/04-lakeflow/hard-way/count_lines.py         # the code-line table above
 ```
 
-`check_equivalence.py` runs a Python model of the notebooks' logic, not the notebooks themselves. Its scenarios: the session flow (files 1 + 2 in one micro-batch, then 3), one file per micro-batch, 15 micro-batches of 97 rows, every micro-batch replayed (task retries), and files out of order. All of them give the pipeline's numbers, except the documented SCD Type 2 difference in the out-of-order case.
+`check_equivalence.py` runs a Python model of the notebooks' logic, not the notebooks themselves. After every job run it compares current, history (version by version), the gold keys and measures, and the quality totals with a model of AUTO CDC, and with the numbers of `scripts/verify_and_simulate.py` whenever files 1 + 2 or 1 + 2 + 3 have been read. Its 16 scenarios, all required to match: the session flow (files 1 + 2 in one micro-batch in either order, then 3), all six file orders with one run per file, the orders 1-2-3, 2-1-3, 3-2-1 and 2-3-1 with one micro-batch per file, 97-row micro-batches, and task retries that replay committed micro-batches. It also checks that the three gold queries in `04_gold.py` are the pipeline's materialized-view queries word for word (joins, names, unknown fallbacks, rounding are therefore the same).
 
 ## Learn more
 
@@ -130,3 +130,5 @@ python3 sessions/04-lakeflow/hard-way/count_lines.py         # the code-line tab
 | Serverless streaming limits | [Serverless compute limitations](https://docs.databricks.com/aws/en/compute/serverless/limitations) |
 | Jobs | [Lakeflow Jobs](https://docs.databricks.com/aws/en/jobs/) |
 | AUTO CDC (what SDP does instead) | [The AUTO CDC APIs](https://docs.databricks.com/aws/en/ldp/cdc) |
+| Custom logic inside a pipeline | [ForEachBatch sinks in pipelines](https://docs.databricks.com/aws/en/ldp/for-each-batch) |
+| Job as code | [Declarative Automation Bundles](https://docs.databricks.com/aws/en/dev-tools/bundles/) |
