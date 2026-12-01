@@ -1,0 +1,65 @@
+# Session 4 · the hard way · Lakeflow Job definition.
+#
+# Attendees: you do not need this file. Build the job in the UI instead (see README.md, "Build the job in the UI").
+# Presenters: this is the same job as code. Two ways to use it:
+#   - Jobs UI: open the job → ⋮ → Edit as YAML (or "View as code"), and compare / paste the `session4_hard_way_job` part.
+#   - Declarative Automation Bundles (DABs): put this file under `resources/` of a bundle; notebook paths are relative to it.
+# Free Edition: serverless only (no cluster settings below = serverless), at most 5 concurrent tasks (this job runs 1 at a time).
+resources:
+  jobs:
+    session4_hard_way_job:
+      name: session4_hard_way_job
+      description: >-
+        Session 4, the hard way: the inventory pipeline rebuilt by hand as PySpark notebook tasks.
+        Writes only to workspace.session4_hard_way.
+      max_concurrent_runs: 1   # never let two runs share the same checkpoints
+      queue:
+        enabled: true          # a file that arrives during a run waits for the next run
+      parameters:              # job parameters reach every notebook as the "catalog" widget
+        - name: catalog
+          default: workspace
+
+      # Trigger: start when a new file lands in the raw volume. Paused by default: unpause it for the demo,
+      # and pause it again afterwards (the daily compute allowance). For "manual only", delete this block.
+      # Note: the pipeline's job from notebook 02 may watch the same volume; one upload then starts both jobs.
+      trigger:
+        pause_status: PAUSED
+        file_arrival:
+          url: /Volumes/workspace/session4_practice/raw_files/
+
+      email_notifications:
+        on_failure:
+          - you@example.com    # placeholder: your own email address
+
+      tasks:
+        - task_key: setup
+          notebook_task:
+            notebook_path: ./00_setup.py
+
+        - task_key: bronze_autoloader
+          depends_on:
+            - task_key: setup
+          notebook_task:
+            notebook_path: ./01_bronze_autoloader.py
+
+        - task_key: silver_quality
+          depends_on:
+            - task_key: bronze_autoloader
+          notebook_task:
+            notebook_path: ./02_silver_quality.py
+
+        - task_key: cdc_scd1_scd2
+          depends_on:
+            - task_key: silver_quality
+          # The only task with retries: its MERGEs are written to be safe to run twice (see the notebook).
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          retry_on_timeout: false
+          notebook_task:
+            notebook_path: ./03_cdc_scd1_scd2.py
+
+        - task_key: gold
+          depends_on:
+            - task_key: cdc_scd1_scd2
+          notebook_task:
+            notebook_path: ./04_gold.py
