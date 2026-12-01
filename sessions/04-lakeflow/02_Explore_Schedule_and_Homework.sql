@@ -1,0 +1,278 @@
+-- Databricks notebook source
+-- MAGIC %md
+-- MAGIC # Session 4 · Explore the results, schedule the pipeline, homework
+-- MAGIC
+-- MAGIC Run this notebook **after** your pipeline `session4_inventory` has finished one green run (see **01_Setup_and_Catch_Up**, Part C).
+-- MAGIC
+-- MAGIC | Part | What you do |
+-- MAGIC | --- | --- |
+-- MAGIC | 1 | Follow the rows from raw to trusted: bronze → silver → current → history → gold |
+-- MAGIC | 2 | See the data quality numbers |
+-- MAGIC | 3 | A corrected report: SCD Type 1 shows the fix, SCD Type 2 keeps the audit trail |
+-- MAGIC | 4 | Schedule the pipeline with Lakeflow Jobs |
+-- MAGIC | 5 | Homework (about 30 minutes) |
+-- MAGIC
+-- MAGIC **Compute:** **Serverless** (top right). **Your catalog:** run the first cell, then change the `catalog` box at the top only if your catalog is not `workspace`.
+-- MAGIC
+-- MAGIC Each query shows the **expected result** in its title. "First run" means batches 1 and 2 are loaded. "After batch 3" means you also did the live drop.
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC dbutils.widgets.text("catalog", "workspace", "Catalog")
+
+-- COMMAND ----------
+
+USE CATALOG IDENTIFIER(:catalog);
+USE SCHEMA session4_practice;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part 1 · From raw to trusted, one layer at a time
+-- MAGIC
+-- MAGIC ### 1a · Rows in each table
+-- MAGIC Expected, first run: **1160 · 1156 · 1150 · 1155**. After batch 3: **1451 · 1447 · 1439 · 1446**.
+-- MAGIC - Silver has 4 rows fewer than bronze: four rows broke a **DROP ROW** rule.
+-- MAGIC - Current has fewer rows than silver: corrections *replace* a row, and the void *removes* one.
+-- MAGIC - History keeps every version, so it has more rows than current.
+
+-- COMMAND ----------
+
+SELECT 'bronze_inventory'  AS table_name, COUNT(*) AS row_count FROM bronze_inventory  UNION ALL
+SELECT 'silver_inventory',               COUNT(*)              FROM silver_inventory  UNION ALL
+SELECT 'inventory_current',              COUNT(*)              FROM inventory_current UNION ALL
+SELECT 'inventory_history',              COUNT(*)              FROM inventory_history;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### 1b · Bronze: one row per CSV line, and the file it came from
+-- MAGIC Expected: `inventory_batch_1.csv` **578**, `inventory_batch_2.csv` **582**, and after the live drop `inventory_batch_3.csv` **291**.
+-- MAGIC Each run read only the files it had not seen before.
+
+-- COMMAND ----------
+
+SELECT source_file, COUNT(*) AS rows_read, MIN(ingested_at) AS ingested_at
+FROM bronze_inventory
+GROUP BY ALL
+ORDER BY source_file;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### 1c · Which rows did silver leave out?
+-- MAGIC Expected: **4 rows**. `R000035` wasted more than it baked · `R000124` negative sold units · `R000578` no product · `R001155` report date in 2062 (a typo for 2026).
+-- MAGIC
+-- MAGIC **DROP ROW** does not move bad rows to a separate table. They are simply not in silver. You still find them in bronze, which keeps everything.
+
+-- COMMAND ----------
+
+SELECT b.report_id, b.franchiseID, b.report_date, b.product, b.baked_units, b.sold_units, b.wasted_units, b.source_file
+FROM bronze_inventory b
+LEFT ANTI JOIN silver_inventory s ON b.report_id = s.report_id
+ORDER BY b.report_id;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### 1d · Rows that broke a *warn* rule are kept
+-- MAGIC Expected: **2 rows**. `R000354` sold + wasted is more than baked (`counts_add_up`) · `R000577` store `3000048` is not a known store (`known_store`). Session 2 had the same unknown store.
+
+-- COMMAND ----------
+
+SELECT report_id, franchiseID, report_date, product, baked_units, sold_units, wasted_units
+FROM silver_inventory
+WHERE franchiseID NOT BETWEEN 3000000 AND 3000047
+   OR sold_units + wasted_units > baked_units
+ORDER BY report_id;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### 1e · Gold: waste rate by product, and by supplier
+-- MAGIC Expected, after batch 3: *Pearly Pies* has the highest waste rate (**10.5 %**), *Austin Almond Biscotti* the lowest (**2.6 %**).
+-- MAGIC
+-- MAGIC In the supplier view, supplier `4000099` shows as **Unknown supplier** (32 units baked). It is not in `samples.bakehouse.sales_suppliers`. The `LEFT JOIN` keeps it visible instead of losing it.
+
+-- COMMAND ----------
+
+SELECT * FROM gold_waste_by_product ORDER BY waste_rate_pct DESC;
+
+-- COMMAND ----------
+
+SELECT * FROM gold_waste_by_supplier ORDER BY waste_rate_pct DESC;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part 2 · Data quality numbers
+-- MAGIC
+-- MAGIC **In the UI:** open the pipeline, click `silver_inventory` in the graph, then open the **Data quality** tab.
+-- MAGIC
+-- MAGIC **In SQL:** every run writes an **event log**. The query below reads the expectation results from it, one row per run and rule.
+-- MAGIC Only the owner of the pipeline can read its event log, so run it in your own workspace.
+-- MAGIC
+-- MAGIC Expected `failed_records` for the **first run**: `counts_add_up` **2**, and **1** each for `has_product`, `non_negative_counts`, `waste_within_baked`, `not_in_future` and `known_store`. The batch 3 run: **0** for every rule.
+-- MAGIC
+-- MAGIC Metrics exist for warn and DROP ROW rules. A FAIL UPDATE rule stops the run, so it records no metrics.
+
+-- COMMAND ----------
+
+SELECT update_id,
+       MIN(event_time)        AS run_time,
+       e.name                 AS expectation,
+       SUM(e.passed_records)  AS passed_records,
+       SUM(e.failed_records)  AS failed_records
+FROM (
+  SELECT origin.update_id AS update_id,
+         timestamp        AS event_time,
+         explode(from_json(details:flow_progress:data_quality:expectations,
+                 'array<struct<name: string, dataset: string, passed_records: bigint, failed_records: bigint>>')) AS e
+  FROM event_log(TABLE(silver_inventory))
+  WHERE event_type = 'flow_progress'
+)
+GROUP BY update_id, e.name
+ORDER BY run_time, expectation;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part 3 · A corrected report: Type 1 shows the fix, Type 2 keeps the audit trail
+-- MAGIC
+-- MAGIC The **Tokyo Treats** store (`3000001`) sent its report for **24 November, Golden Gate Ginger**: 2 units wasted.
+-- MAGIC The next morning it found it had miscounted yesterday's waste, and re-sent the report: **7** wasted. In batch 3 it corrected it once more: **5** wasted.
+-- MAGIC
+-- MAGIC AUTO CDC uses `SEQUENCE BY submitted_at` to know which report is the newest, even if files arrive out of order.
+-- MAGIC
+-- MAGIC ### 3a · SCD Type 1: only the latest report
+-- MAGIC Expected: **1 row**. First run: `R001156`, wasted **7**. After batch 3: `R001449`, wasted **5**.
+
+-- COMMAND ----------
+
+SELECT report_id, franchiseID, report_date, product, baked_units, sold_units, wasted_units, submitted_at
+FROM inventory_current
+WHERE franchiseID = 3000001 AND report_date = '2026-11-24' AND product = 'Golden Gate Ginger';
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### 3b · SCD Type 2: every version, with when it was valid
+-- MAGIC Expected after batch 3: **3 rows**.
+-- MAGIC
+-- MAGIC | report_id | wasted_units | `__START_AT` | `__END_AT` |
+-- MAGIC | --- | --- | --- | --- |
+-- MAGIC | R000295 | 2 | 2026-11-24 22:26:26 | 2026-11-25 09:15:00 |
+-- MAGIC | R001156 | 7 | 2026-11-25 09:15:00 | 2026-11-27 10:05:00 |
+-- MAGIC | R001449 | 5 | 2026-11-27 10:05:00 | *null* (the current version) |
+-- MAGIC
+-- MAGIC After the first run you see only the first 2 rows, and the second one is still open (`__END_AT` is null).
+
+-- COMMAND ----------
+
+SELECT report_id, baked_units, sold_units, wasted_units, __START_AT, __END_AT
+FROM inventory_history
+WHERE franchiseID = 3000001 AND report_date = '2026-11-24' AND product = 'Golden Gate Ginger'
+ORDER BY __START_AT;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### 3c · A voided report
+-- MAGIC **Kyoto Kravings** (`3000007`) voided its report for **23 November, Outback Oatmeal** (`operation = 'DELETE'`, sent 2026-11-25 11:11:00).
+-- MAGIC Expected: `inventory_current` has **no row** for it (`in_current` = 0). `inventory_history` keeps the old version, closed at `__END_AT` = 2026-11-25 11:11:00.
+
+-- COMMAND ----------
+
+SELECT h.report_id, h.wasted_units, h.__START_AT, h.__END_AT,
+       (SELECT COUNT(*) FROM inventory_current c
+        WHERE c.franchiseID = 3000007 AND c.report_date = '2026-11-23' AND c.product = 'Outback Oatmeal') AS in_current
+FROM inventory_history h
+WHERE h.franchiseID = 3000007 AND h.report_date = '2026-11-23' AND h.product = 'Outback Oatmeal';
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### 3d · The correction flows into gold
+-- MAGIC The gold views read `inventory_current`, so they always use the latest report. Tokyo Treats on 24 November:
+-- MAGIC first run **7.6 %** waste (the highest store-day of all), after batch 3 **6.9 %**. Nobody edited a gold table.
+
+-- COMMAND ----------
+
+SELECT report_date, store_name, city, country, baked_units, sold_units, wasted_units, waste_rate_pct
+FROM gold_waste_by_store_day
+ORDER BY waste_rate_pct DESC
+LIMIT 5;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part 4 · Production-ready: schedule the pipeline with Lakeflow Jobs
+-- MAGIC
+-- MAGIC A **job** runs tasks for you on a trigger. A pipeline task runs your pipeline exactly as the **Run pipeline** button does.
+-- MAGIC
+-- MAGIC 1. Click **Jobs & Pipelines** in the left sidebar → **Create** → **Job**.
+-- MAGIC 2. Name the job `session4_inventory_job`.
+-- MAGIC 3. Add a task: **Task type** = **Pipeline**, **Pipeline** = `session4_inventory`. Leave *Full refresh* off. Click **Create task**.
+-- MAGIC 4. Click **Add trigger** and choose **one** of these:
+-- MAGIC    - **File arrival**, storage location `/Volumes/workspace/session4_practice/raw_files/`. The job starts when a new file lands. It checks about once a minute.
+-- MAGIC    - **Scheduled**, every day at 06:00, time zone *Asia/Jerusalem*.
+-- MAGIC 5. Under **Job notifications**, add your email address for **Failure**.
+-- MAGIC 6. Test it: if you have not done the live drop yet, upload `inventory_batch_3.csv` now (Part D of notebook 01). With the file-arrival trigger, the job starts by itself within a few minutes. Open **Runs** to watch it.
+-- MAGIC
+-- MAGIC **Free Edition:** keep the pipeline in **Triggered** mode. Never Continuous: the daily compute allowance would run out. After the workshop, click **Pause** on the trigger.
+-- MAGIC
+-- MAGIC **Monitoring** in one line: the job's **Runs** page shows each run and its duration, and the pipeline's event log (Part 2) keeps every update and quality number.
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Part 5 · Homework (about 30 minutes, in your own Free Edition workspace)
+-- MAGIC
+-- MAGIC Prerequisite: your pipeline has run with **all three files** loaded (1451 rows in `bronze_inventory`).
+-- MAGIC Try it yourself first. The expected numbers are below each task. The solution is in `Instructor/homework_SOLUTION.sql`.
+-- MAGIC
+-- MAGIC ### Task 1 · Add a data quality rule (10 min)
+-- MAGIC Supplier IDs should be between `4000000` and `4000026` (the 27 suppliers in `samples.bakehouse.sales_suppliers`).
+-- MAGIC 1. In your pipeline's SQL file, add a **warn** expectation named `known_supplier` to `silver_inventory`.
+-- MAGIC 2. Click **Run pipeline**. Open the **Data quality** tab. How many rows failed `known_supplier`?
+-- MAGIC 3. Now click the arrow next to **Run pipeline** → **Full refresh all**. Check the tab again.
+-- MAGIC 4. Write one sentence: why are the two numbers different?
+-- MAGIC
+-- MAGIC Expected: step 2 shows **0** failed records (or no numbers yet): no new files, so no rows were checked. Step 3 shows **1** failed record (`R000671`, supplier `4000099`). Silver still has **1447** rows, because a warn rule keeps the row.
+-- MAGIC
+-- MAGIC ### Task 2 · A new gold materialized view: sell-through rate by city (15 min)
+-- MAGIC **Sell-through rate** = units sold ÷ units baked, in percent. Add a materialized view `gold_sell_through_by_city` to the pipeline:
+-- MAGIC - read `inventory_current`, and join `samples.bakehouse.sales_franchises` for `city` and `country`
+-- MAGIC - keep the unknown store visible as `Unknown store`, like `gold_waste_by_store_day`
+-- MAGIC - columns: `city`, `country`, `baked_units`, `sold_units`, `sell_through_pct` (rounded to 1 decimal)
+-- MAGIC
+-- MAGIC Expected: **48 rows** (47 cities and *Unknown store*; Seattle has two stores). Highest known city: **Portland, 93.5 %** (1620 baked, 1515 sold). **Seattle: 92.0 %** (2811 baked, 2587 sold). Lowest: **Las Vegas and San Francisco, 91.0 %**. *Unknown store*: 94.9 % (39 baked, 37 sold).
+-- MAGIC
+-- MAGIC Hint: copy `gold_waste_by_store_day` and change the columns. Click **Dry run** before **Run pipeline**.
+-- MAGIC
+-- MAGIC ### Task 3 · Read the audit trail (5 min)
+-- MAGIC Write one query on `inventory_history`: how many store-day-product reports were corrected at least once (more than one version)?
+-- MAGIC
+-- MAGIC Expected: **5**. Tokyo Treats 24 November Golden Gate Ginger has **3** versions, the other four have 2.
+-- MAGIC
+-- MAGIC Why is the store `3000020` (23 November, Tokyo Tidbits) not one of them, even though it sent two reports? Look back at Part 1c.
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### Check yourself
+-- MAGIC After Task 2, this returns your new view. Before Task 2 it fails with *table or view not found*. That is expected.
+
+-- COMMAND ----------
+
+SELECT * FROM gold_sell_through_by_city ORDER BY sell_through_pct DESC;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Next session · 5 — Unity Catalog & Governance (29 December 2026)
+-- MAGIC
+-- MAGIC Today's tables carry comments that start with *Added in Session 4*. In Session 5 we look at who can see them, and at their **lineage**: which file and which table each gold number came from.
+-- MAGIC
+-- MAGIC Bring: your Free Edition workspace with the `session4_practice` schema from today. Pause the job trigger until then.
