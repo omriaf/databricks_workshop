@@ -4,10 +4,10 @@
 -- and one configuration value: source_path = /Volumes/workspace/session4_practice/raw_files/
 -- Notebook 01 prints these values for your catalog. Nothing in this file needs editing.
 
--- BRONZE · a streaming table: keeps every source row as it came. Each run reads only the files it has
--- not seen yet (tracked in its checkpoint). A full refresh replays all files from the start.
+-- BRONZE · a streaming table: keeps every source row, with CSV column types inferred; no quality filtering yet.
+-- Each run reads only the files it has not seen yet (tracked in its checkpoint). A full refresh replays all files.
 CREATE OR REFRESH STREAMING TABLE bronze_inventory
-COMMENT 'Added in Session 4. Raw franchise inventory reports, one row per CSV line, as uploaded.'
+COMMENT 'Added in Session 4. Raw franchise inventory reports, one row per CSV line, column types inferred, no quality filtering.'
 AS SELECT *,
   _metadata.file_name AS source_file,
   current_timestamp() AS ingested_at

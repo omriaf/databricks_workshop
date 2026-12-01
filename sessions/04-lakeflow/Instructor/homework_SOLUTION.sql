@@ -7,6 +7,48 @@
 -- MAGIC Task 3 runs here. **Compute:** Serverless.
 -- MAGIC
 -- MAGIC The expected numbers come from `scripts/verify_and_simulate.py`, which simulates the pipeline on the three CSV files.
+-- MAGIC
+-- MAGIC Run the next cell first. It finds your catalog the same way as notebook 02 (no editing); a name typed in the `catalog` box wins.
+
+-- COMMAND ----------
+
+-- MAGIC %python
+-- MAGIC # --- BEGIN FIND CATALOG ---
+-- MAGIC # FIND YOUR CATALOG · leave the "catalog" box at the top empty and this cell finds it for you.
+-- MAGIC # Type a catalog name in the box only if this cell asks you to, then run the cell again.
+-- MAGIC dbutils.widgets.text("catalog", "", "Catalog (empty = find it)")
+-- MAGIC
+-- MAGIC def _exists(check, name):
+-- MAGIC     try:
+-- MAGIC         return check(name)
+-- MAGIC     except Exception:
+-- MAGIC         return False
+-- MAGIC
+-- MAGIC catalog = dbutils.widgets.get("catalog").strip()
+-- MAGIC if catalog:
+-- MAGIC     if not _exists(spark.catalog.tableExists, f"`{catalog}`.session4_practice.inventory_current"):
+-- MAGIC         raise Exception(f"Catalog '{catalog}' has no table session4_practice.inventory_current. "
+-- MAGIC                         "Check the name in the 'catalog' box, or empty the box to find it automatically.")
+-- MAGIC else:
+-- MAGIC     all_catalogs = [row[0] for row in spark.sql("SHOW CATALOGS").collect()]
+-- MAGIC     with_schema = [c for c in all_catalogs if _exists(spark.catalog.databaseExists, f"`{c}`.session4_practice")]
+-- MAGIC     with_table = [c for c in with_schema if _exists(spark.catalog.tableExists, f"`{c}`.session4_practice.inventory_current")]
+-- MAGIC     if len(with_table) == 1:
+-- MAGIC         catalog = with_table[0]
+-- MAGIC     elif len(with_table) > 1 or (not with_table and len(with_schema) > 1):
+-- MAGIC         raise Exception("More than one catalog has session4_practice: " + ", ".join(with_table or with_schema)
+-- MAGIC                         + ". Type the right one in the 'catalog' box at the top, then run this cell again.")
+-- MAGIC     elif with_schema:
+-- MAGIC         raise Exception(f"Catalog '{with_schema[0]}' has session4_practice but no inventory_current table yet. "
+-- MAGIC                         "Run the pipeline first (notebook 01, Part C), then run this cell again.")
+-- MAGIC     else:
+-- MAGIC         raise Exception("No catalog has the schema session4_practice yet. "
+-- MAGIC                         "Run notebook 01 and the pipeline first, then run this cell again.")
+-- MAGIC
+-- MAGIC spark.sql("USE CATALOG IDENTIFIER(:c)", args={"c": catalog})
+-- MAGIC spark.sql("USE SCHEMA session4_practice")
+-- MAGIC print(f"Using catalog: {catalog} · schema: session4_practice")
+-- MAGIC # --- END FIND CATALOG ---
 
 -- COMMAND ----------
 
@@ -49,10 +91,7 @@
 
 -- COMMAND ----------
 
--- Check Task 2 (run after the pipeline has the new view)
-USE CATALOG workspace;   -- change only if your catalog has another name
-USE SCHEMA session4_practice;
-
+-- Check Task 2 (run after the pipeline has the new view). The first cell already chose your catalog and schema.
 SELECT * FROM gold_sell_through_by_city ORDER BY sell_through_pct DESC;
 
 -- COMMAND ----------

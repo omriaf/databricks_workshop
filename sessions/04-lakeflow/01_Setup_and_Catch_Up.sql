@@ -199,7 +199,7 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- MAGIC 1. Click **+ New → ETL pipeline** (or **Jobs & Pipelines → Create → ETL pipeline**). The **Lakeflow Pipelines Editor** opens.
 -- MAGIC 2. Name it `session4_inventory`. Set the default **catalog** and **schema** to the values in **Your paths** (usually `workspace` and `session4_practice`).
 -- MAGIC 3. Start with an **empty file** and choose **SQL**.
--- MAGIC 4. Open the [Session 4 folder on GitHub](https://github.com/omriaf/databricks_workshop/tree/main/sessions/04-lakeflow), then `pipeline` → `inventory_pipeline.sql`. Click **Copy raw file** and paste it into the empty file. Do not change anything in it.
+-- MAGIC 4. Go to the GitHub tab you opened from the Session 4 guide (README, step 5): `pipeline/inventory_pipeline.sql`. Click **Copy raw file** and paste it into the empty file. Do not change anything in it.
 -- MAGIC 5. Open the pipeline **Settings** → **Configuration** → **Add configuration**:
 -- MAGIC    - Key: `source_path`
 -- MAGIC    - Value: copy *Pipeline configuration value* from **Your paths** (usually `/Volumes/workspace/session4_practice/raw_files/`)

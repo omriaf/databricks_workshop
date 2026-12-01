@@ -75,7 +75,7 @@
 -- MAGIC - **Lakeflow Jobs** = schedule and orchestrate.
 -- MAGIC - All serverless, all in Unity Catalog with three-level names: `workspace.session4_practice.silver_inventory`.
 -- MAGIC - Two kinds of tables, in plain words:
--- MAGIC   - **Streaming table**: each source row processed once. Bronze keeps every source row and reads only files it has not seen yet (its checkpoint remembers); a full refresh replays all files.
+-- MAGIC   - **Streaming table**: each source row processed once. Bronze keeps every source row, with CSV column types inferred; no quality filtering yet. It reads only files it has not seen yet (its checkpoint remembers); a full refresh replays all files.
 -- MAGIC   - **Materialized view**: a result over all current data, up to date as of its last refresh. Gold.
 -- MAGIC - The 72 lines of SQL in `inventory_pipeline.sql` (not counting comments and blank lines) replace the ordering, file tracking, upsert, history and quality-counting code you would otherwise write and test yourself.
 
@@ -110,7 +110,7 @@
 -- MAGIC 3. **Dry run**: the graph appears, no data written. Then **Run pipeline** *immediately*, and explain the code while serverless starts (it can take a few minutes).
 -- MAGIC
 -- MAGIC **What we say, while it starts** (scroll through the file top to bottom)
--- MAGIC - **Bronze**: `STREAM read_files(...)` is Auto Loader. It keeps every source row, reads only files it has not seen yet (since its checkpoint), infers the columns, and adds the file name and time. Nothing is cleaned here. A full refresh replays all files.
+-- MAGIC - **Bronze**: `STREAM read_files(...)` is Auto Loader. It keeps every source row, with CSV column types inferred; no quality filtering yet. It reads only files it has not seen yet (since its checkpoint) and adds the file name and time. A full refresh replays all files.
 -- MAGIC - **Silver**: clear types, and six **expectations** (data quality rules). No `ON VIOLATION` = warn: keep the row and count it. `DROP ROW` = leave it out and count it. `FAIL UPDATE` (commented out): the first bad row fails that flow and the pipeline update fails; flows that do not depend on it may still finish. It records no metrics.
 -- MAGIC - **DROP ROW is not a quarantine**: dropped rows are not stored anywhere else. Bronze still has them.
 -- MAGIC - **AUTO CDC**: `KEYS` = which report this is (store + day + product). `SEQUENCE BY submitted_at` = which version is newest, even if files arrive out of order. `APPLY AS DELETE WHEN` = a void removes the report.
@@ -185,7 +185,7 @@
 -- MAGIC **Poll:** *"Want a deeper hands-on session?"* (yes, in person / yes, virtual / send me the files)
 -- MAGIC
 -- MAGIC **Links to share in the chat**
--- MAGIC - Participant guide and all files: https://github.com/omriaf/databricks_workshop/tree/main/sessions/04-lakeflow (resolves once Session 4 is merged to `main`; check before the session)
+-- MAGIC - Participant guide and all files: the GitHub page of the `sessions/04-lakeflow` folder on the branch attendees should use. Copy that link from your browser before the session; every link inside the guide is relative.
 
 -- COMMAND ----------
 

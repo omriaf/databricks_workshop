@@ -37,9 +37,19 @@ def check(cond, msg):
 check.failed = False
 
 
-def shared_block(lines):
+def shared_block(lines, begin=BEGIN, end=END):
     text = "\n".join(lines)
-    return text[text.index(BEGIN): text.index(END) + len(END)]
+    return text[text.index(begin): text.index(end) + len(end)]
+
+
+def magic_lines(path):
+    out = []
+    for line in open(path, encoding="utf-8").read().splitlines():
+        if line.startswith("-- MAGIC "):
+            out.append(line[len("-- MAGIC "):])
+        elif line == "-- MAGIC":
+            out.append("")
+    return out
 
 
 # 1 · determinism -----------------------------------------------------------------------
@@ -56,13 +66,16 @@ for f in FILES:
 
 # 2 · notebook cell == script -------------------------------------------------------------
 script_block = shared_block(open(GEN, encoding="utf-8").read().splitlines())
-nb_lines = []
-for line in open(SETUP, encoding="utf-8").read().splitlines():
-    if line.startswith("-- MAGIC "):
-        nb_lines.append(line[len("-- MAGIC "):])
-    elif line == "-- MAGIC":
-        nb_lines.append("")
-check(shared_block(nb_lines) == script_block, "catch-up cell in 01_Setup_and_Catch_Up.sql has the same generator code")
+check(shared_block(magic_lines(SETUP)) == script_block, "catch-up cell in 01_Setup_and_Catch_Up.sql has the same generator code")
+FB, FE = "# --- BEGIN FIND CATALOG ---", "# --- END FIND CATALOG ---"
+find_02 = shared_block(magic_lines(os.path.join(SESSION, "02_Explore_Schedule_and_Homework.sql")), FB, FE)
+find_sol = shared_block(magic_lines(os.path.join(SESSION, "Instructor", "homework_SOLUTION.sql")), FB, FE)
+check(find_02 == find_sol, "find-catalog cell is identical in notebook 02 and Instructor/homework_SOLUTION.sql")
+for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Homework.sql", "pipeline/inventory_pipeline.sql",
+          "Instructor/00_Lesson_Walkthrough.sql", "Instructor/homework_SOLUTION.sql"]:
+    text = open(os.path.join(SESSION, f), encoding="utf-8").read()
+    check("github.com/omriaf" not in text and "raw.githubusercontent" not in text,
+          f"{f} has no branch-bound GitHub links")
 
 # 3 · parse + dirty cases -------------------------------------------------------------------
 batches = {}

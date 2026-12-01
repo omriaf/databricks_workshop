@@ -12,24 +12,49 @@
 -- MAGIC | 4 | Schedule the pipeline with Lakeflow Jobs |
 -- MAGIC | 5 | Homework (about 30 minutes) |
 -- MAGIC
--- MAGIC **Compute:** **Serverless** (top right). **Your catalog:** nothing to change. The first cell finds the catalog where notebook 01 created `session4_practice`, and fills the `catalog` box for you.
+-- MAGIC **Compute:** **Serverless** (top right). **Your catalog:** nothing to change. Run the first cell: it finds the one catalog that has your pipeline's tables (`session4_practice.inventory_current`). Only if it finds none or several, it tells you what to do. A name you type in the `catalog` box always wins.
 -- MAGIC
 -- MAGIC Each query shows the **expected result** in its title. "First run" means batches 1 and 2 are loaded. "After batch 3" means you also did the live drop.
 
 -- COMMAND ----------
 
 -- MAGIC %python
--- MAGIC # Finds the catalog that has the schema session4_practice (created by notebook 01) and fills the "catalog" box.
--- MAGIC found = [c.name for c in spark.catalog.listCatalogs() if spark.catalog.databaseExists(f"`{c.name}`.session4_practice")]
--- MAGIC if not found:
--- MAGIC     raise Exception("No session4_practice schema found. Run Part A of notebook 01 first.")
--- MAGIC dbutils.widgets.text("catalog", found[0], "Catalog")
--- MAGIC print("Using catalog:", dbutils.widgets.get("catalog"))
-
--- COMMAND ----------
-
-USE CATALOG IDENTIFIER(:catalog);
-USE SCHEMA session4_practice;
+-- MAGIC # --- BEGIN FIND CATALOG ---
+-- MAGIC # FIND YOUR CATALOG · leave the "catalog" box at the top empty and this cell finds it for you.
+-- MAGIC # Type a catalog name in the box only if this cell asks you to, then run the cell again.
+-- MAGIC dbutils.widgets.text("catalog", "", "Catalog (empty = find it)")
+-- MAGIC
+-- MAGIC def _exists(check, name):
+-- MAGIC     try:
+-- MAGIC         return check(name)
+-- MAGIC     except Exception:
+-- MAGIC         return False
+-- MAGIC
+-- MAGIC catalog = dbutils.widgets.get("catalog").strip()
+-- MAGIC if catalog:
+-- MAGIC     if not _exists(spark.catalog.tableExists, f"`{catalog}`.session4_practice.inventory_current"):
+-- MAGIC         raise Exception(f"Catalog '{catalog}' has no table session4_practice.inventory_current. "
+-- MAGIC                         "Check the name in the 'catalog' box, or empty the box to find it automatically.")
+-- MAGIC else:
+-- MAGIC     all_catalogs = [row[0] for row in spark.sql("SHOW CATALOGS").collect()]
+-- MAGIC     with_schema = [c for c in all_catalogs if _exists(spark.catalog.databaseExists, f"`{c}`.session4_practice")]
+-- MAGIC     with_table = [c for c in with_schema if _exists(spark.catalog.tableExists, f"`{c}`.session4_practice.inventory_current")]
+-- MAGIC     if len(with_table) == 1:
+-- MAGIC         catalog = with_table[0]
+-- MAGIC     elif len(with_table) > 1 or (not with_table and len(with_schema) > 1):
+-- MAGIC         raise Exception("More than one catalog has session4_practice: " + ", ".join(with_table or with_schema)
+-- MAGIC                         + ". Type the right one in the 'catalog' box at the top, then run this cell again.")
+-- MAGIC     elif with_schema:
+-- MAGIC         raise Exception(f"Catalog '{with_schema[0]}' has session4_practice but no inventory_current table yet. "
+-- MAGIC                         "Run the pipeline first (notebook 01, Part C), then run this cell again.")
+-- MAGIC     else:
+-- MAGIC         raise Exception("No catalog has the schema session4_practice yet. "
+-- MAGIC                         "Run notebook 01 and the pipeline first, then run this cell again.")
+-- MAGIC
+-- MAGIC spark.sql("USE CATALOG IDENTIFIER(:c)", args={"c": catalog})
+-- MAGIC spark.sql("USE SCHEMA session4_practice")
+-- MAGIC print(f"Using catalog: {catalog} · schema: session4_practice")
+-- MAGIC # --- END FIND CATALOG ---
 
 -- COMMAND ----------
 
@@ -71,7 +96,7 @@ ORDER BY source_file;
 -- MAGIC
 -- MAGIC `R000035` breaks **two** rules: `waste_within_baked` (DROP ROW) and `counts_add_up` (warn). It is dropped once, but counted in both rules. That is why `counts_add_up` shows 2 failures in Part 2, while only one of its rows (`R000354`) is still in silver.
 -- MAGIC
--- MAGIC **DROP ROW** does not move bad rows to a separate table. They are simply not in silver. You still find them in bronze, which keeps everything.
+-- MAGIC **DROP ROW** does not move bad rows to a separate table. They are simply not in silver. You still find them in bronze, which keeps every source row, with CSV column types inferred; no quality filtering yet.
 
 -- COMMAND ----------
 
@@ -234,8 +259,9 @@ LIMIT 5;
 -- COMMAND ----------
 
 -- MAGIC %python
+-- MAGIC # Uses the catalog chosen by the first cell of this notebook.
 -- MAGIC print("Paste this into the file-arrival trigger (storage location):")
--- MAGIC print(f"/Volumes/{dbutils.widgets.get('catalog')}/session4_practice/raw_files/")
+-- MAGIC print(f"/Volumes/{spark.catalog.currentCatalog()}/session4_practice/raw_files/")
 
 -- COMMAND ----------
 
