@@ -39,6 +39,7 @@ If your catalog isn't `workspace` (check **Catalog** in the left sidebar), chang
 | [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) | Follow the rows from bronze to gold, read the data quality numbers, see a corrected report in SCD Type 1 and Type 2, schedule the pipeline with a job, and the homework. Every query shows its expected result. |
 | [pipeline/inventory_pipeline.sql](pipeline/inventory_pipeline.sql) | The whole pipeline in one SQL file, for the Lakeflow Pipelines Editor. |
 | [data/](data/) | The three CSV batches. |
+| [code-first-job/](code-first-job/) | Optional, presenter comparison: the same pipeline written as a code-first PySpark Job, orchestrated by Lakeflow Jobs, with the trade-offs of each approach. |
 
 Use **Serverless** compute for both notebooks. They contain a few ready-made Python cells (the catalog box, the printed paths and the catch-up), so a SQL warehouse is not enough. You do not need to write or read Python.
 
