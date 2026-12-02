@@ -4,7 +4,7 @@
 -- MAGIC
 -- MAGIC **Modernize Your Pipelines with Lakeflow & Declarative Pipelines · 15 December 2026 · 45 minutes**
 -- MAGIC
--- MAGIC This notebook drives the lesson. Keep it open in one tab, and the pipeline editor and the two attendee notebooks in other tabs.
+-- MAGIC This notebook drives the lesson. Keep it open in one tab, and the pipeline editor and the three attendee notebooks (`01_Setup_and_Catch_Up`, `02_Explore_Schedule_and_Homework`, `03_Waste_Alert`) in other tabs.
 -- MAGIC Each step has **What we do** (clicks), **What we say** (the message) and **Jump to**.
 -- MAGIC
 -- MAGIC | Min | Step | Live asset | Jump to |
@@ -41,7 +41,7 @@
 -- MAGIC 3. In the live workspace: run Part A of notebook 01 (schema and volume) only. Do **not** upload the files yet.
 -- MAGIC 4. Have `inventory_batch_1.csv`, `inventory_batch_2.csv` and `inventory_batch_3.csv` in a local folder, ready to drag.
 -- MAGIC 5. Open tabs: this notebook · notebook 01 · notebook 02 · notebook 03 (`03_Waste_Alert`, imported, not run) · the raw GitHub page of `pipeline/inventory_pipeline.sql` · *Jobs & Pipelines*.
--- MAGIC    - Import `04_Waste_Dashboard.lvdash.json`, choose the *Serverless Starter Warehouse*, and **Publish** it (a dashboard task can only refresh a published dashboard). Its widgets show errors until the tables exist; that is fine. Also confirm the labels *Add task → If/else condition* and *Add task → Dashboard* in the rehearsal.
+-- MAGIC    - Import `04_Waste_Dashboard.lvdash.json`, choose the *Serverless Starter Warehouse*, and **Publish** it (a dashboard task can only refresh a published dashboard). Before the pipeline has run, its two gold charts show an error (the views do not exist yet) and the alert widgets show 0 (Part A of notebook 01 created the empty `waste_alerts`); that is fine. Also confirm the labels *Add task → If/else condition* and *Add task → Dashboard* in the rehearsal.
 -- MAGIC 6. Start serverless compute on notebook 02 so the first query is fast.
 -- MAGIC 7. Light theme, zoom 125-150 %, sidebars collapsed, notifications off.
 -- MAGIC 8. Post the session folder link in the chat at the start, so attendees can download while you talk.
@@ -175,7 +175,7 @@
 -- MAGIC
 -- MAGIC **What we do: the live drop (about 2 min, mostly waiting; a whole run takes about 2 min: pipeline ~50 s, `waste_alert` ~40 s, `check_alerts` 1 s, `refresh_dashboard` ~20 s, so talk through the graph while it runs)**
 -- MAGIC
--- MAGIC 7. Upload `inventory_batch_3.csv` to the volume. Within a few minutes the job starts by itself (file arrival is checked about once a minute). Fallback: click **Run now** on the job.
+-- MAGIC 7. Upload `inventory_batch_3.csv` to the volume. Within a few minutes the job starts by itself (file arrival is checked about once a minute). Fallback: click **Run now** on the job. Do **not** also click **Run pipeline**: a pipeline runs one update at a time, so a second start can make the job's pipeline task fail, and a manual update skips the alert tasks. Say it aloud: attendees who skipped the job use **Run pipeline** instead.
 -- MAGIC 8. While it runs: the pipeline box turns green first; then `waste_alert` (output: **2** rows, `alert_count = 2`: Chiba Chews 26 Nov **7.7 %**, Golden Crumbs 24 Nov **7.1 %**); `check_alerts` → **true**; `refresh_dashboard` runs. Open the dashboard: the two alerts are in the table.
 -- MAGIC 9. If there is time: the graph shows **291** rows into bronze, only the new file. Notebook 02 3a: wasted is **5**; 3d: Tokyo Treats is now **6.9 %**, which is why it is no longer on the alert list.
 -- MAGIC 10. Optional, only if ahead of time: change `threshold` to `8` on the `waste_alert` task and **Run now**: `alert_count = 0`, `check_alerts` is false, `refresh_dashboard` shows **Excluded** (not run), and the job is still green.

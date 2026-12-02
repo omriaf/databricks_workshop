@@ -81,3 +81,34 @@ Notes:
 
 **Still needs a manual check in the UI:** the *Settings → Parameters → Edit* label in the Lakeflow Pipelines Editor, and
 that the dollar-sign warning no longer shows for the pasted file.
+
+## 2 December 2026 · four-task job
+
+The job from notebook 02 Part 4: `pipeline → waste_alert → check_alerts (If/else) --true--> refresh_dashboard`
+(spec: `Instructor/inventory_job.yaml`). The three new tasks were added to the existing `session4_inventory_job_TEST`
+(id 113014295145114). Its pipeline task keeps its key `session4_inventory`, and `waste_alert` depends on that key (any
+key works). Same Free Edition workspace and `_TEST` pipeline, all 3 batches already in the volume (no upload), so the
+expected alerts are the *after batch 3* ones. Triggered only; the file-arrival trigger stayed `PAUSED`.
+
+| Step | Expected | Actual | |
+|---|---|---|---|
+| Import `03_Waste_Alert.sql`; import `04_Waste_Dashboard.lvdash.json` (as `04_Waste_Dashboard_TEST`) and publish on the *Serverless Starter Warehouse* | notebook and dashboard created; every dataset query runs | the dashboard takes its name from the file name (so attendees see `04_Waste_Dashboard`); published; the 3 dataset queries ran (2 / 10 / 6 rows), and during the job's refresh the warehouse query history shows 3 queries from the dashboard, all `FINISHED`: the two-part `session4_practice.*` names resolve through the default catalog `workspace` | pass |
+| Add `waste_alert` (notebook, `threshold` = `7.0`), `check_alerts` (`{{tasks.waste_alert.values.alert_count}}` `GREATER_THAN` `0`), `refresh_dashboard` (dashboard task, `outcome: true`) | saved | saved as described | pass |
+| **Run now**, threshold 7.0 | 4 tasks green; `alert_count` 2; true branch; dashboard refreshed; 2 rows with one `alert_time` | run 277484042686426 green in 118 s: pipeline 52 s, `waste_alert` 43 s, `check_alerts` 1 s, `refresh_dashboard` 21 s. Notebook found catalog `workspace`, showed Chiba Chews 2026-11-26 7.7 % and Golden Crumbs 2026-11-24 7.1 %, printed `alert_count = 2`; `check_alerts` outcome `true`; `waste_alerts` 2 rows, one `alert_time` | pass |
+| Threshold 8, **Run now** | `alert_count` 0; false branch; `refresh_dashboard` skipped; job green | run 550073139466649 green in 81 s; printed `alert_count = 0`, 0 rows inserted; `check_alerts` outcome `false`; `refresh_dashboard` `SKIPPED` / `EXCLUDED`: *"Excluded because its conditional dependency on check_alerts was not met."* The run succeeded, so the failure email was not triggered (inbox not checked). Threshold set back to 7.0 | pass |
+| Notebook 03 without parameters (one-off `runs/submit`, widget default) | no error from the task-value cell | run 340969516988314 green in 27 s; threshold 7.0 from the widget default; `alert_count = 2`; 2 more rows. A submit run is still a job run; the docs say `taskValues.set` *does nothing* outside a job | pass |
+| Normal pipeline update with `waste_alerts` in the schema | no interference | update `fc115400…` `COMPLETED`, all events `INFO`, none mention `waste_alerts`; counts still 1451 / 1447 / 1439 / 1446, 241 store-days; `waste_alerts` kept its rows. The two job runs also updated the pipeline after `waste_alerts` existed | pass |
+| Notebook 01 Part A with the new `CREATE TABLE IF NOT EXISTS session4_practice.waste_alerts` (one-off submit of the widget cell + Part A cell) | green; existing table untouched | run 80291025735967 green in 18 s; `waste_alerts` still 4 rows, same 10 columns and comments | pass |
+
+Notes:
+- The resolved value of `{{tasks.waste_alert.values.alert_count}}` is not returned by the Jobs API
+  (`runs/get?include_resolved_values=true` gives `null`). Evidence: the notebook's printed `alert_count` and the
+  condition `outcome` flipping between `true` and `false`.
+- The dashboard was published through the API with `embed_credentials: false`, so the job refreshed it as the job
+  owner (the **Run as** identity). The UI publish dialog may default to embedded credentials; the dashboard task works
+  with either.
+
+**Still needs a manual check in the UI:** *Add task → If/else condition* (the **Condition** boxes and the `>` operator),
+*Add task → Dashboard*, **Depends on** `check_alerts (true)`, the *Excluded* label on the run page, the dashboard rendering
+in a browser, the dashboard's **Data** tab catalog drop-down (README note for catalogs other than `workspace`), and
+running `03_Waste_Alert` interactively.

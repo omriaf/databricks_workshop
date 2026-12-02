@@ -32,7 +32,9 @@ That is all. In the session, notebook 01 creates the volume `/Volumes/workspace/
 
 **Could not download the files?** No problem. Notebook 01 has a **catch-up cell**: one click writes the same files into your volume.
 
-If your catalog isn't `workspace` (check **Catalog** in the left sidebar), change the `catalog` box at the top of notebook 01 and copy the paths it prints. Notebook 02 finds your catalog by itself. Nothing else needs editing.
+If your catalog isn't `workspace` (check **Catalog** in the left sidebar), change the `catalog` box at the top of notebook 01 and copy the paths it prints. Notebooks 02 and 03 find your catalog by themselves. Nothing else needs editing, except one step if you import the optional dashboard:
+
+**Dashboard, catalog not `workspace`:** after the import, open the dashboard → **Data** tab → for each of its 3 datasets choose your catalog in the **catalog** drop-down above the query → **Publish**. Its queries name only `session4_practice.<table>`, so the drop-down sets the catalog.
 
 ## Session materials
 

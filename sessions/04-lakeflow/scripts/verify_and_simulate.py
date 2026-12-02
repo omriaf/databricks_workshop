@@ -225,6 +225,10 @@ check('dbutils.widgets.text("threshold", "7.0",' in alert_text, "03_Waste_Alert.
 check(alert_text.count("waste_rate_pct > CAST(:threshold AS DOUBLE)") == 4,
       "03_Waste_Alert.sql: the same threshold rule in the display, the INSERT, the task value and the raise_error example")
 check('dbutils.jobs.taskValues.set(key="alert_count"' in alert_text, "03_Waste_Alert.sql: sets the task value alert_count")
+ddl_03 = re.search(r"CREATE TABLE IF NOT EXISTS waste_alerts \(.*?;\n", alert_text, re.S)
+ddl_01 = re.search(r"CREATE TABLE IF NOT EXISTS session4_practice\.waste_alerts \(.*?;\n", open(SETUP, encoding="utf-8").read(), re.S)
+check(bool(ddl_03 and ddl_01) and ddl_01.group(0).replace("session4_practice.waste_alerts", "waste_alerts") == ddl_03.group(0),
+      "waste_alerts: notebook 01 Part A pre-creates it with exactly the CREATE TABLE IF NOT EXISTS of 03_Waste_Alert.sql")
 
 
 def store_day_rates(upto):

@@ -244,10 +244,13 @@ LIMIT 5;
 -- MAGIC A **job** runs tasks for you on a trigger, in the order you set. The pipeline builds the trusted tables; the job decides what happens next.
 -- MAGIC **Declarative for the tables, code for the rest, and the job orchestrates both and decides what happens next.**
 -- MAGIC
--- MAGIC Before you start: import **`03_Waste_Alert.sql`** like notebooks 01 and 02 (**Workspace → Import → File**). Optional: import **`04_Waste_Dashboard.lvdash.json`** the same way, open it, choose your SQL warehouse if it asks, and click **Publish** (the job can only refresh a published dashboard). Its alert widgets stay empty until the alert task has run once.
+-- MAGIC Before you start: import **`03_Waste_Alert.sql`** like notebooks 01 and 02 (**Workspace → Import → File**). Optional: import **`04_Waste_Dashboard.lvdash.json`** the same way, open it, choose your SQL warehouse if it asks, and click **Publish** (the job can only refresh a published dashboard). Its alert widgets show **0** and no rows until the alert task has run once (notebook 01, Part A, created the empty `waste_alerts` table).
+-- MAGIC
+-- MAGIC **Catalog not `workspace`? One step for the dashboard:** the dashboard does not use the catalog this notebook found. Open the dashboard → **Data** tab → for **each of its 3 datasets**, choose your catalog in the **catalog** drop-down above the query (keep the query as it is: it names only `session4_practice.<table>`, so the drop-down sets the catalog) → **Publish** again.
 -- MAGIC
 -- MAGIC 1. Click **Jobs & Pipelines** in the left sidebar → **Create** → **Job**. Name the job `session4_inventory_job`.
 -- MAGIC 2. **Task 1, the pipeline.** **Task name** `run_pipeline`, **Type** **Pipeline**, **Pipeline** `session4_inventory`. Leave *Full refresh* off. Click **Create task**.
+-- MAGIC    - The task name can be anything (the UI may suggest one, for example `session4_inventory`). If yours is different, use **your** name wherever these steps say `run_pipeline`, in particular in **Depends on** of `waste_alert`.
 -- MAGIC 3. **Task 2, the alert.** Click **Add task** → **Notebook**.
 -- MAGIC    - **Task name** `waste_alert` · **Source** Workspace · **Path**: pick your imported `03_Waste_Alert` with the file browser · **Compute** Serverless.
 -- MAGIC    - **Depends on** `run_pipeline`.
@@ -263,7 +266,8 @@ LIMIT 5;
 -- MAGIC    - **File arrival**, storage location: the path printed by the cell below (usually `/Volumes/workspace/session4_practice/raw_files/`). The job starts when a new file lands. It checks about once a minute.
 -- MAGIC    - **Scheduled**, every day at 06:00, time zone *Asia/Jerusalem*.
 -- MAGIC 7. Under **Job notifications**, add your email address for **Failure**.
--- MAGIC 8. Test it: if you have not done the live drop yet, upload `inventory_batch_3.csv` now (Part D of notebook 01). With the file-arrival trigger, the job starts by itself within a few minutes. Or click **Run now**. Open **Runs** to watch it.
+-- MAGIC 8. Test it: if you have not done the live drop yet, upload `inventory_batch_3.csv` now (Part D of notebook 01). With the file-arrival trigger, the job starts by itself within a few minutes; with no trigger or a paused one, click **Run now** on the job. Open **Runs** to watch it.
+-- MAGIC    - From now on, let the **job** run the pipeline: do not also click **Run pipeline** in the pipeline editor. A pipeline runs one update at a time, so a second start while the job runs can make one of them fail, and a manual update does not run the alert, the If/else or the dashboard refresh. Use **Run pipeline** only if you skipped the job.
 -- MAGIC
 -- MAGIC **The job graph, in words:** four boxes in a line. `run_pipeline` → `waste_alert` → `check_alerts`, and from `check_alerts` a **true** arrow to `refresh_dashboard`. The **false** side has no task: if there are no alerts, nothing more runs and the job still ends green.
 -- MAGIC

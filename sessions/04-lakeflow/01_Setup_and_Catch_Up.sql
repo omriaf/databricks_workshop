@@ -10,10 +10,10 @@
 -- MAGIC
 -- MAGIC | Part | What you do | Time |
 -- MAGIC | --- | --- | --- |
--- MAGIC | A | Create the schema `session4_practice` and the volume `raw_files` | 1 min |
+-- MAGIC | A | Create the schema `session4_practice`, the volume `raw_files` and the empty alert table `waste_alerts` | 1 min |
 -- MAGIC | B | Upload `inventory_batch_1.csv` and `inventory_batch_2.csv` to the volume (or run the catch-up cell) | 2 min |
 -- MAGIC | C | Build and run the pipeline from `inventory_pipeline.sql` | 10 min |
--- MAGIC | D | The live drop: add `inventory_batch_3.csv` and run again | 3 min |
+-- MAGIC | D | The live drop: add `inventory_batch_3.csv`; the job (notebook 02, Part 4) runs the pipeline again | 3 min |
 -- MAGIC
 -- MAGIC **Compute:** select **Serverless** at the top right of this notebook. Some cells use Python, so a SQL warehouse is not enough here.
 -- MAGIC
@@ -32,6 +32,7 @@
 -- MAGIC %md
 -- MAGIC ## Part A · Create the schema and the volume
 -- MAGIC A **schema** groups tables, like a folder. A **volume** is a place in Unity Catalog for files, such as CSVs.
+-- MAGIC The cell also creates the empty table `waste_alerts`. The job's alert task (notebook 03) fills it later; the pipeline never touches it.
 
 -- COMMAND ----------
 
@@ -42,6 +43,21 @@ COMMENT 'Added in Session 4. Bakehouse inventory and waste pipeline: raw files, 
 
 CREATE VOLUME IF NOT EXISTS session4_practice.raw_files
 COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files. The pipeline reads every file in it.';
+
+-- Empty until the job's alert task (03_Waste_Alert) runs. Same definition as in notebook 03.
+CREATE TABLE IF NOT EXISTS session4_practice.waste_alerts (
+  alert_time     TIMESTAMP COMMENT 'When the alert task ran.',
+  threshold_pct  DOUBLE    COMMENT 'The threshold used in that run, in percent.',
+  report_date    DATE,
+  franchiseID    BIGINT,
+  store_name     STRING,
+  city           STRING,
+  country        STRING,
+  baked_units    BIGINT,
+  wasted_units   BIGINT,
+  waste_rate_pct DOUBLE
+)
+COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert threshold, one set of rows per alert run. Written by 03_Waste_Alert, not by the pipeline.';
 
 -- COMMAND ----------
 
@@ -236,8 +252,10 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- MAGIC `inventory_batch_3.csv` has one new day of reports, plus three corrections for earlier days.
 -- MAGIC
 -- MAGIC 1. Upload `inventory_batch_3.csv` to the same volume (**+ New → Add or upload data → Upload files to a volume**), **or** run the next cell.
--- MAGIC 2. Go back to the pipeline and click **Run pipeline**.
--- MAGIC 3. Look at the graph: `bronze_inventory` reads **only the new file** (291 rows), not all three. That is what a streaming table does.
+-- MAGIC 2. **The job runs it.** If you built the job in notebook 02, Part 4, with the **file-arrival** trigger, wait: it starts by itself within a few minutes. No trigger, or the trigger is paused? Open the job and click **Run now**. The job runs the pipeline, then the alert, the If/else and the dashboard refresh.
+-- MAGIC    - Only if you did **not** build the job: go back to the pipeline and click **Run pipeline** instead.
+-- MAGIC    - Do not do both. A pipeline runs one update at a time, so a **Run pipeline** click while the job is running does not give you a second, parallel update: it can make the job's pipeline task or your click fail. And an update you start by hand does not run the job's alert tasks.
+-- MAGIC 3. Look at the pipeline graph (in the job run, click the pipeline task, or open the pipeline): `bronze_inventory` reads **only the new file** (291 rows), not all three. That is what a streaming table does.
 -- MAGIC
 -- MAGIC If the next cell says *run the catch-up cell first*, run the catch-up cell in Part B, then run the next cell again. The catch-up cell skips files that are already there.
 
