@@ -2,10 +2,10 @@
 -- MAGIC %md
 -- MAGIC # Session 4 · Waste alert: a job task that runs after the pipeline
 -- MAGIC
--- MAGIC The pipeline builds the trusted tables. This small notebook is the **next task** in the job `session4_inventory_job` (notebook 02, Part 4): it runs only after the pipeline task is green.
+-- MAGIC The pipeline builds the trusted tables. This small notebook is the **next task** in the job `lakeflow_inventory_job` (notebook 02, Part 4): it runs only after the pipeline task is green.
 -- MAGIC
--- MAGIC 1. It reads the gold view `gold_waste_by_store_day` and finds the store-days whose waste rate is **above the threshold** (the `threshold` box, default **7.0** %).
--- MAGIC 2. It adds those rows to its own table, `session4_practice.waste_alerts`, with the time of the run. It never writes to a pipeline table.
+-- MAGIC 1. It reads the gold materialized view `gold.waste_by_store_day` and finds the store-days whose waste rate is **above the threshold** (the `threshold` box, default **7.0** %).
+-- MAGIC 2. It adds those rows to its own table, `gold.waste_alerts`, with the time of the run. It never writes to a pipeline table or to any other table in `gold`.
 -- MAGIC 3. It passes the number of rows to the next job task as the **task value** `alert_count`. The job's *If/else* task reads it.
 -- MAGIC
 -- MAGIC **Expected, threshold 7.0:**
@@ -25,6 +25,7 @@
 -- MAGIC %python
 -- MAGIC # --- BEGIN FIND CATALOG ---
 -- MAGIC # FIND YOUR CATALOG · leave the "catalog" box at the top empty and this cell finds it for you.
+-- MAGIC # It looks for the one catalog that has the pipeline's table silver.inventory_current.
 -- MAGIC # Type a catalog name in the box only if this cell asks you to, then run the cell again.
 -- MAGIC dbutils.widgets.text("catalog", "", "Catalog (empty = find it)")
 -- MAGIC
@@ -34,30 +35,38 @@
 -- MAGIC     except Exception:
 -- MAGIC         return False
 -- MAGIC
+-- MAGIC def _has_raw_volume(c):
+-- MAGIC     try:
+-- MAGIC         dbutils.fs.ls(f"/Volumes/{c}/bronze/lakeflow_raw/")
+-- MAGIC         return True
+-- MAGIC     except Exception:
+-- MAGIC         return False
+-- MAGIC
 -- MAGIC catalog = dbutils.widgets.get("catalog").strip()
 -- MAGIC if catalog:
--- MAGIC     if not _exists(spark.catalog.tableExists, f"`{catalog}`.session4_practice.inventory_current"):
--- MAGIC         raise Exception(f"Catalog '{catalog}' has no table session4_practice.inventory_current. "
+-- MAGIC     if not _exists(spark.catalog.tableExists, f"`{catalog}`.silver.inventory_current"):
+-- MAGIC         raise Exception(f"Catalog '{catalog}' has no table silver.inventory_current. "
 -- MAGIC                         "Check the name in the 'catalog' box, or empty the box to find it automatically.")
 -- MAGIC else:
 -- MAGIC     all_catalogs = [row[0] for row in spark.sql("SHOW CATALOGS").collect()]
--- MAGIC     with_schema = [c for c in all_catalogs if _exists(spark.catalog.databaseExists, f"`{c}`.session4_practice")]
--- MAGIC     with_table = [c for c in with_schema if _exists(spark.catalog.tableExists, f"`{c}`.session4_practice.inventory_current")]
+-- MAGIC     with_table = [c for c in all_catalogs if _exists(spark.catalog.tableExists, f"`{c}`.silver.inventory_current")]
 -- MAGIC     if len(with_table) == 1:
 -- MAGIC         catalog = with_table[0]
--- MAGIC     elif len(with_table) > 1 or (not with_table and len(with_schema) > 1):
--- MAGIC         raise Exception("More than one catalog has session4_practice: " + ", ".join(with_table or with_schema)
+-- MAGIC     elif len(with_table) > 1:
+-- MAGIC         raise Exception("More than one catalog has silver.inventory_current: " + ", ".join(with_table)
 -- MAGIC                         + ". Type the right one in the 'catalog' box at the top, then run this cell again.")
--- MAGIC     elif with_schema:
--- MAGIC         raise Exception(f"Catalog '{with_schema[0]}' has session4_practice but no inventory_current table yet. "
--- MAGIC                         "Run the pipeline first (notebook 01, Part C), then run this cell again.")
 -- MAGIC     else:
--- MAGIC         raise Exception("No catalog has the schema session4_practice yet. "
+-- MAGIC         with_volume = [c for c in all_catalogs if _has_raw_volume(c)]
+-- MAGIC         if with_volume:
+-- MAGIC             raise Exception(f"Catalog '{with_volume[0]}' has the volume bronze.lakeflow_raw but no table "
+-- MAGIC                             "silver.inventory_current yet. Run the pipeline first (notebook 01, Part C), "
+-- MAGIC                             "then run this cell again.")
+-- MAGIC         raise Exception("No catalog has the table silver.inventory_current yet. "
 -- MAGIC                         "Run notebook 01 and the pipeline first, then run this cell again.")
 -- MAGIC
+-- MAGIC # Only the catalog is set. Every query below names its schema: bronze., silver. or gold.
 -- MAGIC spark.sql("USE CATALOG IDENTIFIER(:c)", args={"c": catalog})
--- MAGIC spark.sql("USE SCHEMA session4_practice")
--- MAGIC print(f"Using catalog: {catalog} · schema: session4_practice")
+-- MAGIC print(f"Using catalog: {catalog} · schemas: bronze, silver, gold")
 -- MAGIC # --- END FIND CATALOG ---
 
 -- COMMAND ----------
@@ -76,19 +85,19 @@
 -- COMMAND ----------
 
 SELECT report_date, store_name, city, country, baked_units, wasted_units, waste_rate_pct
-FROM gold_waste_by_store_day
+FROM gold.waste_by_store_day
 WHERE waste_rate_pct > CAST(:threshold AS DOUBLE)
 ORDER BY waste_rate_pct DESC;
 
 -- COMMAND ----------
 
 -- MAGIC %md
--- MAGIC ## 2 · Keep them in `waste_alerts`
+-- MAGIC ## 2 · Keep them in `gold.waste_alerts`
 -- MAGIC Each run **adds** its rows, all with the same `alert_time`. Old runs stay, so the table is a small alert log. It is a normal table, not part of the pipeline.
 
 -- COMMAND ----------
 
-CREATE TABLE IF NOT EXISTS waste_alerts (
+CREATE TABLE IF NOT EXISTS gold.waste_alerts (
   alert_time     TIMESTAMP COMMENT 'When the alert task ran.',
   threshold_pct  DOUBLE    COMMENT 'The threshold used in that run, in percent.',
   report_date    DATE,
@@ -102,10 +111,10 @@ CREATE TABLE IF NOT EXISTS waste_alerts (
 )
 COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert threshold, one set of rows per alert run. Written by 03_Waste_Alert, not by the pipeline.';
 
-INSERT INTO waste_alerts
+INSERT INTO gold.waste_alerts
 SELECT current_timestamp(), CAST(:threshold AS DOUBLE),
        report_date, franchiseID, store_name, city, country, baked_units, wasted_units, waste_rate_pct
-FROM gold_waste_by_store_day
+FROM gold.waste_by_store_day
 WHERE waste_rate_pct > CAST(:threshold AS DOUBLE);
 
 -- COMMAND ----------
@@ -120,7 +129,7 @@ WHERE waste_rate_pct > CAST(:threshold AS DOUBLE);
 -- MAGIC %python
 -- MAGIC # TASK VALUE · counts the store-days above the threshold and hands the number to the next job task.
 -- MAGIC alert_count = spark.sql(
--- MAGIC     "SELECT COUNT(*) FROM gold_waste_by_store_day WHERE waste_rate_pct > CAST(:threshold AS DOUBLE)",
+-- MAGIC     "SELECT COUNT(*) FROM gold.waste_by_store_day WHERE waste_rate_pct > CAST(:threshold AS DOUBLE)",
 -- MAGIC     args={"threshold": dbutils.widgets.get("threshold")},
 -- MAGIC ).first()[0]
 -- MAGIC dbutils.jobs.taskValues.set(key="alert_count", value=alert_count)
@@ -134,7 +143,7 @@ WHERE waste_rate_pct > CAST(:threshold AS DOUBLE);
 -- MAGIC
 -- MAGIC ```sql
 -- MAGIC SELECT CASE WHEN COUNT(*) > 0 THEN raise_error(concat(CAST(COUNT(*) AS STRING), ' store-days above the waste threshold')) END
--- MAGIC FROM gold_waste_by_store_day
+-- MAGIC FROM gold.waste_by_store_day
 -- MAGIC WHERE waste_rate_pct > CAST(:threshold AS DOUBLE);
 -- MAGIC ```
 -- MAGIC

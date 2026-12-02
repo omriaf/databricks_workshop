@@ -8,8 +8,8 @@
 # MAGIC
 # MAGIC | Table | How we build it | Order of the files |
 # MAGIC | --- | --- | --- |
-# MAGIC | `inventory_current` (Type 1) | Incremental: a `MERGE` per micro-batch (`foreachBatch`) that applies a change only if it is **newer** than what is stored. Voids are kept as **tombstones**. | Any order gives the same result: the newest event per key always wins. |
-# MAGIC | `inventory_history` (Type 2) | **Full recompute every run**: rebuild every version of every key from *all* silver events, with window functions. | Any order gives the same result, because we look at all events at once. |
+# MAGIC | `silver.inventory_current_code_first` (Type 1) | Incremental: a `MERGE` per micro-batch (`foreachBatch`) that applies a change only if it is **newer** than what is stored. Voids are kept as **tombstones**. | Any order gives the same result: the newest event per key always wins. |
+# MAGIC | `silver.inventory_history_code_first` (Type 2) | **Full recompute every run**: rebuild every version of every key from *all* silver events, with window functions. | Any order gives the same result, because we look at all events at once. |
 # MAGIC
 # MAGIC **Why not update the history incrementally too?** A late, older event belongs in the *middle* of a key's history:
 # MAGIC it must split an existing version in two and fix the `valid_to` of its neighbours. That is exactly the work AUTO CDC
@@ -33,11 +33,11 @@
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_code_first"
-CHECKPOINT = f"/Volumes/{catalog}/session4_code_first/checkpoints/cdc"
-SILVER = f"{SCHEMA}.silver_inventory"
-CURRENT = f"{SCHEMA}.inventory_current_with_tombstones"
-HISTORY = f"{SCHEMA}.inventory_history"
+CHECKPOINT = f"/Volumes/{catalog}/bronze/checkpoints_code_first/cdc"
+SILVER = f"{catalog}.silver.inventory_code_first"
+CURRENT = f"{catalog}.silver.inventory_current_with_tombstones_code_first"
+CURRENT_VIEW = f"{catalog}.silver.inventory_current_code_first"
+HISTORY = f"{catalog}.silver.inventory_history_code_first"
 
 KEYS = ["franchiseID", "report_date", "product"]
 VALUES = ["report_id", "baked_units", "sold_units", "wasted_units", "supplierID"]  # COLUMNS * EXCEPT (...)
@@ -52,7 +52,7 @@ SEQUENCE = "submitted_at, report_id"  # the order of events per key; see "Sequen
 # MAGIC 1. A micro-batch can hold several versions of the same report: keep only the newest one per key.
 # MAGIC 2. Apply it only if it is newer than the stored row. An older event that arrives late changes nothing.
 # MAGIC 3. A void (`DELETE`) does not remove the row: it marks it `is_deleted = true` (a tombstone). Otherwise an older
-# MAGIC    correction that arrives after the void would bring the report back. The view `inventory_current` hides tombstones.
+# MAGIC    correction that arrives after the void would bring the report back. The view `silver.inventory_current_code_first` hides tombstones.
 
 # COMMAND ----------
 
@@ -133,14 +133,14 @@ spark.sql(SCD2_REBUILD)
 
 # MAGIC %md
 # MAGIC ## Check
-# MAGIC Expected after batches 1 + 2: `inventory_current` 1150 rows, `inventory_history` 1155 rows (1150 open).
+# MAGIC Expected after batches 1 + 2: `inventory_current_code_first` 1150 rows, `inventory_history_code_first` 1155 rows (1150 open).
 # MAGIC After batch 3: 1439 and 1446 (1439 open). The same numbers as the pipeline, whatever order the files were read in.
 # MAGIC The story key (Tokyo Treats, 2026-11-24, Golden Gate Ginger) has 2 versions, then 3 after batch 3.
 
 # COMMAND ----------
 
 display(spark.sql(f"""
-SELECT (SELECT count(*) FROM {SCHEMA}.inventory_current) AS current_rows,
+SELECT (SELECT count(*) FROM {CURRENT_VIEW}) AS current_rows,
        (SELECT count_if(is_deleted) FROM {CURRENT}) AS tombstones,
        (SELECT count(*) FROM {HISTORY}) AS history_rows,
        (SELECT count_if(valid_to IS NULL) FROM {HISTORY}) AS open_versions"""))

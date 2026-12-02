@@ -8,7 +8,7 @@
 # MAGIC
 # MAGIC 1. evaluate every rule on every row,
 # MAGIC 2. keep only rows that pass every **drop** rule (warn rules keep the row),
-# MAGIC 3. write a row per rule to our own table `quality_metrics`, for every micro-batch.
+# MAGIC 3. write a row per rule to our own table `silver.quality_metrics_code_first`, for every micro-batch.
 # MAGIC
 # MAGIC We use `foreachBatch`: our Python function runs once per micro-batch and may write to more than one table.
 
@@ -16,11 +16,12 @@
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_code_first"
-CHECKPOINT = f"/Volumes/{catalog}/session4_code_first/checkpoints/silver_inventory"
-BRONZE, SILVER, METRICS = f"{SCHEMA}.bronze_inventory", f"{SCHEMA}.silver_inventory", f"{SCHEMA}.quality_metrics"
+CHECKPOINT = f"/Volumes/{catalog}/bronze/checkpoints_code_first/silver_inventory"
+BRONZE = f"{catalog}.bronze.inventory_code_first"
+SILVER = f"{catalog}.silver.inventory_code_first"
+METRICS = f"{catalog}.silver.quality_metrics_code_first"
 # A stable id for idempotent writes (see below). Change it if you ever delete only the checkpoint.
-APP_ID = "session4_code_first.silver.v1"
+APP_ID = "lakeflow_inventory_code_first.silver.v1"
 
 # COMMAND ----------
 

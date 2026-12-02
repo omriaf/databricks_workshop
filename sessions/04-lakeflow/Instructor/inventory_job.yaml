@@ -19,16 +19,16 @@
 # including the pipeline task. The threshold is a parameter of the waste_alert task only.
 variables:
   catalog:
-    description: The Unity Catalog catalog that holds session4_practice (usually workspace). Used only for the trigger path.
+    description: The Unity Catalog catalog that holds the bronze / silver / gold schemas (usually workspace). Used only for the trigger path.
     default: workspace
   pipeline_id:
     description: The pipeline built in notebook 01, Part C.
     lookup:
-      pipeline: session4_inventory
+      pipeline: lakeflow_inventory
   dashboard_id:
-    description: The dashboard imported from 04_Waste_Dashboard.lvdash.json (it must be published).
+    description: The dashboard imported from 04_lakeflow_waste_dashboard.lvdash.json (it must be published).
     lookup:
-      dashboard: 04_Waste_Dashboard   # the name the import gives it (from the file name)
+      dashboard: 04_lakeflow_waste_dashboard   # the name the import gives it (from the file name)
   warehouse_id:
     description: Free Edition's serverless starter warehouse (a dashboard task needs a serverless or pro warehouse).
     lookup:
@@ -36,8 +36,8 @@ variables:
 
 resources:
   jobs:
-    session4_inventory_job:
-      name: session4_inventory_job
+    lakeflow_inventory_job:
+      name: lakeflow_inventory_job
       description: >-
         Session 4: run the inventory pipeline when a file arrives, then flag store-days with a high waste rate,
         and refresh the waste dashboard only if there are alerts.
@@ -46,7 +46,7 @@ resources:
       trigger:
         pause_status: PAUSED
         file_arrival:
-          url: /Volumes/${var.catalog}/session4_practice/raw_files/
+          url: /Volumes/${var.catalog}/bronze/lakeflow_raw/
 
       email_notifications:
         on_failure:
@@ -59,7 +59,7 @@ resources:
             pipeline_id: ${var.pipeline_id}
             full_refresh: false
 
-        # 2 · Code for the rest: notebook 03 reads gold, writes waste_alerts, sets the task value alert_count.
+        # 2 · Code for the rest: notebook 03 reads gold.waste_by_store_day, writes gold.waste_alerts, sets the task value alert_count.
         - task_key: waste_alert
           depends_on:
             - task_key: run_pipeline
