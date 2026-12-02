@@ -247,7 +247,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC - *Path does not exist*: the `source_path` value in step 5 has a typo. Copy it again from **Your paths**.
 -- MAGIC - *Schema or catalog not found*: run Part A of this notebook first, and compare step 2 with **Your paths**.
 -- MAGIC - *No files found*: run the catch-up cell in Part B.
--- MAGIC - *Table already exists* or *already managed by another pipeline*: a table with one of the 8 pipeline names (`bronze.inventory`, `silver.inventory`, `silver.inventory_current`, `silver.inventory_history`, `gold.waste_by_*`) is already there, for example from an earlier pipeline. Ask the presenter. Never drop a schema to fix it: `bronze`, `silver` and `gold` also hold Session 2's tables.
+-- MAGIC - *Table already exists* or *already managed by another pipeline*: a table with one of the 7 pipeline names (`bronze.inventory`, `silver.inventory`, `silver.inventory_current`, `silver.inventory_history`, `gold.waste_by_*`) is already there, for example from an earlier pipeline. Ask the presenter. Never drop a schema to fix it: `bronze`, `silver` and `gold` also hold Session 2's tables.
 
 -- COMMAND ----------
 

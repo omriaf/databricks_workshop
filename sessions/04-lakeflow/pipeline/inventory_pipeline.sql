@@ -5,7 +5,7 @@
 -- Notebook 01 prints these values for your catalog. Nothing in this file needs editing.
 -- :source_path is a pipeline parameter (named parameter marker); the value comes from pipeline settings.
 -- One pipeline, three schemas: every name below is schema-qualified (bronze. / silver. / gold.) and uses the
--- pipeline's default catalog. It creates only these 8 tables, next to Session 2's tables, and never changes those.
+-- pipeline's default catalog. It creates only these 7 tables, next to Session 2's tables, and never changes those.
 
 -- BRONZE · a streaming table: keeps every source row, with CSV column types inferred; no quality filtering yet.
 -- Each run reads only the files it has not seen yet (tracked in its checkpoint). A full refresh replays all files.

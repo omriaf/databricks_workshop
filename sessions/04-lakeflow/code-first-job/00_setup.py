@@ -12,7 +12,8 @@
 # MAGIC - Creates the SCD Type 1 target table up front, because `MERGE INTO` needs an existing table.
 # MAGIC   (Task 03 rebuilds `silver.inventory_history_code_first` itself, so it is not created here.)
 # MAGIC
-# MAGIC Safe to re-run: every statement is `IF NOT EXISTS`. The job runs this task first, every time.
+# MAGIC Safe to re-run: the schemas, the volume and the table use `IF NOT EXISTS`; only the job's own view
+# MAGIC `silver.inventory_current_code_first` is replaced (`CREATE OR REPLACE VIEW`). The job runs this task first, every time.
 
 # COMMAND ----------
 

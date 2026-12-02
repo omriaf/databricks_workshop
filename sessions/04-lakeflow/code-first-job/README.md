@@ -10,7 +10,7 @@ The job reads the same raw files (`/Volumes/workspace/bronze/lakeflow_raw/`) and
 
 | File | Job task | What it does |
 |---|---|---|
-| [`00_setup.py`](00_setup.py) | `setup` | Checks the raw volume exists. Creates the schemas `bronze` / `silver` / `gold` only if they are missing, the `bronze.checkpoints_code_first` volume, and the SCD Type 1 target table and view. Safe to re-run: `IF NOT EXISTS` only. |
+| [`00_setup.py`](00_setup.py) | `setup` | Checks the raw volume exists. Creates the schemas `bronze` / `silver` / `gold` only if they are missing, the `bronze.checkpoints_code_first` volume, and the SCD Type 1 target table and view. Safe to re-run: schemas, volume and table use `IF NOT EXISTS`; only the job's own view `silver.inventory_current_code_first` is replaced. |
 | [`01_bronze_autoloader.py`](01_bronze_autoloader.py) | `bronze_autoloader` | Auto Loader (`cloudFiles`) reads new CSV files with an explicit schema and `_rescued_data`, adds `source_file` and `ingested_at`. `trigger(availableNow=True)`. |
 | [`02_silver_quality.py`](02_silver_quality.py) | `silver_quality` | Casts the columns and applies the six rules in code: 4 drop rows, 2 warn. Writes `silver.inventory_code_first` and our own `silver.quality_metrics_code_first` table (one row per rule per micro-batch). |
 | [`03_cdc_scd1_scd2.py`](03_cdc_scd1_scd2.py) | `cdc_scd1_scd2` | SCD Type 1 incrementally: `foreachBatch` with a `MERGE` that applies only newer events, with tombstones for voids (`silver.inventory_current_with_tombstones_code_first`, and the view `silver.inventory_current_code_first` without them). SCD Type 2 by a **full rebuild every run** from all silver events (`silver.inventory_history_code_first`, `valid_from` / `valid_to`). |
