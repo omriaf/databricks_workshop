@@ -15,9 +15,9 @@ No Python coding knowledge is needed, and no prior pipeline experience. The note
 3. Download the three notebooks below the same way: open each file, click **Download raw file**.
 4. In Databricks, click **Workspace → Import → File**, and import the three `.sql` notebooks.
 5. Open the pipeline file below and keep the tab open. In the session you copy its text with **Copy raw file**.
-6. Optional: download the dashboard file `04_Waste_Dashboard.lvdash.json` and import it the same way. The job can refresh it; without it the job simply has one task less.
+6. Optional: download the dashboard file `04_lakeflow_waste_dashboard.lvdash.json` and import it the same way. The job can refresh it; without it the job simply has one task less.
 
-That is all. In the session, notebook 01 creates the volume `/Volumes/workspace/session4_practice/raw_files/`, and you upload the CSV files there.
+That is all. In the session, notebook 01 creates the volume `/Volumes/workspace/bronze/lakeflow_raw/`, and you upload the CSV files there.
 
 | What | File | How to get it |
 |---|---|---|
@@ -27,23 +27,23 @@ That is all. In the session, notebook 01 creates the volume `/Volumes/workspace/
 | Notebook 01 | [`01_Setup_and_Catch_Up.sql`](01_Setup_and_Catch_Up.sql) | open → **Download raw file** → import |
 | Notebook 02 | [`02_Explore_Schedule_and_Homework.sql`](02_Explore_Schedule_and_Homework.sql) | open → **Download raw file** → import |
 | Notebook 03, the job's alert task | [`03_Waste_Alert.sql`](03_Waste_Alert.sql) | open → **Download raw file** → import |
-| Dashboard (optional) | [`04_Waste_Dashboard.lvdash.json`](04_Waste_Dashboard.lvdash.json) | open → **Download raw file** → import |
+| Dashboard (optional) | [`04_lakeflow_waste_dashboard.lvdash.json`](04_lakeflow_waste_dashboard.lvdash.json) | open → **Download raw file** → import |
 | Pipeline (copy, no download) | [`pipeline/inventory_pipeline.sql`](pipeline/inventory_pipeline.sql) | open → **Copy raw file** in the session |
 
 **Could not download the files?** No problem. Notebook 01 has a **catch-up cell**: one click writes the same files into your volume.
 
 If your catalog isn't `workspace` (check **Catalog** in the left sidebar), change the `catalog` box at the top of notebook 01 and copy the paths it prints. Notebooks 02 and 03 find your catalog by themselves. Nothing else needs editing, except one step if you import the optional dashboard:
 
-**Dashboard, catalog not `workspace`:** after the import, open the dashboard → **Data** tab → for each of its 3 datasets choose your catalog in the **catalog** drop-down above the query → **Publish**. Its queries name only `session4_practice.<table>`, so the drop-down sets the catalog.
+**Dashboard, catalog not `workspace`:** after the import, open the dashboard → **Data** tab → for each of its 3 datasets choose your catalog in the **catalog** drop-down above the query → **Publish**. Its queries name only `gold.<table>` (schema and table, no catalog), so the drop-down sets the catalog.
 
 ## Session materials
 
 | File | Use it for |
 |---|---|
-| [01 — Setup and catch-up](01_Setup_and_Catch_Up.sql) | Create the schema and volume, upload the files (or run the one-click catch-up cell), build and run the pipeline, and the live drop. |
+| [01 — Setup and catch-up](01_Setup_and_Catch_Up.sql) | Make sure the schemas `bronze` / `silver` / `gold` exist, create the volume `bronze.lakeflow_raw`, upload the files (or run the one-click catch-up cell), build and run the pipeline, and the live drop. |
 | [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) | Follow the rows from bronze to gold, read the data quality numbers, see a corrected report in SCD Type 1 and Type 2, build the job (pipeline → waste alert → If/else → dashboard refresh), and the homework. Every query shows its expected result. |
-| [03 — Waste alert](03_Waste_Alert.sql) | The job's second task: flags store-days whose waste rate is above a threshold (task parameter `threshold`, default 7.0 %), adds them to `session4_practice.waste_alerts`, and passes `alert_count` to the If/else task. |
-| [04 — Waste dashboard](04_Waste_Dashboard.lvdash.json) | Optional. A one-page dashboard (top store-days, waste by product, the latest alerts) that the job refreshes when there are alerts. Import it, choose your warehouse, publish it. It reads `session4_practice.*` in your default catalog. |
+| [03 — Waste alert](03_Waste_Alert.sql) | The job's second task: flags store-days whose waste rate is above a threshold (task parameter `threshold`, default 7.0 %), adds them to `gold.waste_alerts`, and passes `alert_count` to the If/else task. |
+| [04 — Waste dashboard](04_lakeflow_waste_dashboard.lvdash.json) | Optional. A one-page dashboard (top store-days, waste by product, the latest alerts) that the job refreshes when there are alerts. Import it, choose your warehouse, publish it. It reads `gold.waste_by_store_day`, `gold.waste_by_product` and `gold.waste_alerts` in your default catalog. |
 | [pipeline/inventory_pipeline.sql](pipeline/inventory_pipeline.sql) | The whole pipeline in one SQL file, for the Lakeflow Pipelines Editor. |
 | [data/](data/) | The three CSV batches. |
 | [code-first-job/](code-first-job/) | Optional, presenter comparison: the same pipeline written as a code-first PySpark Job, orchestrated by Lakeflow Jobs, with the trade-offs of each approach. |
@@ -52,22 +52,22 @@ Use **Serverless** compute for the notebooks. They contain a few ready-made Pyth
 
 ## What we will build
 
-Everything goes into the new schema `workspace.session4_practice`. Your objects from Sessions 1–3 are not touched. Every table comment starts with *Added in Session 4*.
+Everything goes into the series' medallion schemas `workspace.bronze`, `workspace.silver` and `workspace.gold` (created in Session 2; notebook 01 creates them if you skipped it). The lab writes into the shared bronze/silver/gold schemas next to Session 2's tables; it never changes them (`bronze.transactions`, `silver.transactions`, `gold.sales`, `gold.sales_metrics`, `gold.store_details`, `gold.customer_summary`, `gold.customer_metrics`). Your other objects from Sessions 1–3 are not touched either. Every table comment starts with *Added in Session 4*.
 
 ```
-raw_files volume ─▶ bronze_inventory ─▶ silver_inventory ─┬─▶ inventory_current ─▶ gold_waste_by_store_day
-(3 CSV files)                                              │                      ├─▶ gold_waste_by_product
-                                                           │                      └─▶ gold_waste_by_supplier
-                                                           └─▶ inventory_history
+bronze.lakeflow_raw ─▶ bronze.inventory ─▶ silver.inventory ─┬─▶ silver.inventory_current ─┬─▶ gold.waste_by_store_day
+(volume, 3 CSV files)                                        │                             ├─▶ gold.waste_by_product
+                                                             │                             └─▶ gold.waste_by_supplier
+                                                             └─▶ silver.inventory_history
 ```
 
 | Table | Type | What it holds |
 |---|---|---|
-| `bronze_inventory` | Streaming table | Keeps every source row, with CSV column types inferred; no quality filtering yet. Adds the file name and the time it was read. A **streaming table** processes each source row once: each run reads only the files it has not seen yet (tracked in its checkpoint). A full refresh replays all files. |
-| `silver_inventory` | Streaming table | Clear types and six **expectations** (data quality rules): four drop bad rows, two warn and keep them. |
-| `inventory_current` | Streaming table, AUTO CDC, SCD Type 1 | One row per store, day and product: the latest report. **CDC** (change data capture) applies corrections and voids. **SCD Type 1** keeps only the latest version. |
-| `inventory_history` | Streaming table, AUTO CDC, SCD Type 2 | Every version of every report, with `__START_AT` and `__END_AT`. **SCD Type 2** keeps the full audit trail. |
-| `gold_waste_by_store_day` · `gold_waste_by_product` · `gold_waste_by_supplier` | Materialized views | Waste rate by store and day (with name, city, country and size from `samples.bakehouse.sales_franchises`), by product, and by supplier (from `samples.bakehouse.sales_suppliers`). A **materialized view** is a stored query result over all current data, up to date as of its last refresh. |
+| `bronze.inventory` | Streaming table | Keeps every source row, with CSV column types inferred; no quality filtering yet. Adds the file name and the time it was read. A **streaming table** processes each source row once: each run reads only the files it has not seen yet (tracked in its checkpoint). A full refresh replays all files. |
+| `silver.inventory` | Streaming table | Clear types and six **expectations** (data quality rules): four drop bad rows, two warn and keep them. |
+| `silver.inventory_current` | Streaming table, AUTO CDC, SCD Type 1 | One row per store, day and product: the latest report. **CDC** (change data capture) applies corrections and voids. **SCD Type 1** keeps only the latest version. |
+| `silver.inventory_history` | Streaming table, AUTO CDC, SCD Type 2 | Every version of every report, with `__START_AT` and `__END_AT`. **SCD Type 2** keeps the full audit trail. |
+| `gold.waste_by_store_day` · `gold.waste_by_product` · `gold.waste_by_supplier` | Materialized views | Waste rate by store and day (with name, city, country and size from `samples.bakehouse.sales_franchises`), by product, and by supplier (from `samples.bakehouse.sales_suppliers`). A **materialized view** is a stored query result over all current data, up to date as of its last refresh. |
 
 | Step | What you do |
 |---|---|
@@ -79,7 +79,9 @@ raw_files volume ─▶ bronze_inventory ─▶ silver_inventory ─┬─▶ in
 
 ## Free Edition notes
 
-- **Build exactly one pipeline.** Free Edition allows one active pipeline of each type. Do not create a second pipeline for practice; edit the one you have.
+- **Build exactly one pipeline**, named `lakeflow_inventory`. Free Edition allows one active pipeline of each type. Do not create a second pipeline for practice; edit the one you have.
+- **Shared schemas.** The lab writes into the shared bronze/silver/gold schemas next to Session 2's tables; it never changes them. One pipeline publishes to all three schemas: its default schema is `silver`, and the SQL file names the schema of every table (`bronze.inventory`, `gold.waste_by_store_day`, ...). Serverless pipelines use the default publishing mode, which *"allows a single pipeline to write to multiple catalogs and schemas"* ([docs](https://docs.databricks.com/aws/en/ldp/migrate-to-dpm)).
+- **Never `DROP SCHEMA` to start over.** To replay the data, use **Run pipeline → Full refresh all**: it rebuilds only the pipeline's own tables. Deleting the pipeline keeps its tables by default ([docs](https://docs.databricks.com/aws/en/ldp/unity-catalog)); see the presenter checklist for removing them one by one.
 - **Triggered mode only.** The pipeline runs when you click Run or when the job starts it, then stops. Never switch it to Continuous.
 - **Daily compute allowance.** Free Edition has a daily compute quota. The data here is tiny, but pause the job trigger after the session.
 - **Serverless start-up can take a few minutes** on the first run. That is normal; do not stop it.
@@ -91,7 +93,7 @@ raw_files volume ─▶ bronze_inventory ─▶ silver_inventory ─┬─▶ in
 Open [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql), Part 5. About 30 minutes:
 
 1. Add a `known_supplier` data quality rule, and find out why a new rule checks old rows only after a **full refresh**.
-2. Build a new materialized view, `gold_sell_through_by_city`: units sold as a percent of units baked.
+2. Build a new materialized view, `gold.sell_through_by_city`: units sold as a percent of units baked.
 3. Count how many reports were corrected at least once, from the history table.
 
 Each task shows the expected numbers. Try it yourself first.
@@ -100,9 +102,9 @@ Each task shows the expected numbers. Try it yourself first.
 
 You can ignore these files as an attendee.
 
-- [Instructor/00_Lesson_Walkthrough.sql](Instructor/00_Lesson_Walkthrough.sql): the timed lesson flow, what to click and what to say, and the presenter checklist.
+- [Instructor/00_Lesson_Walkthrough.sql](Instructor/00_Lesson_Walkthrough.sql): the timed lesson flow, what to click and what to say, and the presenter checklist (including how to reset safely: Full refresh, or drop only the pipeline's 7 tables; never a schema).
 - [Instructor/homework_SOLUTION.sql](Instructor/homework_SOLUTION.sql): homework answers and SQL.
-- [Instructor/inventory_job.yaml](Instructor/inventory_job.yaml): the four-task job from notebook 02 Part 4, as a bundle resource (reference only; attendees use the UI).
+- [Instructor/inventory_job.yaml](Instructor/inventory_job.yaml): the four-task job `lakeflow_inventory_job` from notebook 02 Part 4, as a bundle resource (reference only; attendees use the UI).
 - [scripts/generate_inventory_data.py](scripts/generate_inventory_data.py): builds the three CSV files (deterministic, standard library only).
 - [scripts/verify_and_simulate.py](scripts/verify_and_simulate.py): checks the files and simulates the pipeline to produce every expected number in the notebooks.
 

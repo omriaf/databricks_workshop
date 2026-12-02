@@ -1,5 +1,15 @@
 # Session 4 · live validation, 1 December 2026
 
+> **Names changed on 2 December 2026.** Session 4 now writes into the series' shared `bronze` / `silver` / `gold`
+> schemas instead of its own `session4_*` schemas. The entries below are history and keep the **old** names:
+> `session4_practice.raw_files` → `bronze.lakeflow_raw`; `bronze_inventory` → `bronze.inventory`; `silver_inventory` →
+> `silver.inventory`; `inventory_current` / `inventory_history` → `silver.inventory_current` / `silver.inventory_history`;
+> `gold_waste_by_*` → `gold.waste_by_*`; `waste_alerts` → `gold.waste_alerts`; `gold_sell_through_by_city` →
+> `gold.sell_through_by_city`; pipeline `session4_inventory` → `lakeflow_inventory`; job `session4_inventory_job` →
+> `lakeflow_inventory_job`; dashboard `04_Waste_Dashboard` → `04_lakeflow_waste_dashboard`; schema
+> `session4_code_first` → `_code_first` objects in bronze / silver / gold, job `session4_code_first_job` →
+> `lakeflow_inventory_code_first`. Not yet re-validated live under the new names.
+
 Run on a real Free Edition workspace (the shared presenter workspace), through the CLI/API, following the attendee
 steps where possible. Objects carried a `_TEST` suffix; nothing outside `workspace.session4_practice` and
 `workspace.session4_code_first` was touched. **Result: every checked number matched; no repo changes were needed.**
