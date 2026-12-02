@@ -10,7 +10,7 @@ steps where possible. Objects carried a `_TEST` suffix; nothing outside `workspa
 | Notebook 01, run as a whole (after the upload) | all cells green | green in 26 s: *Your paths* printed the right values, catch-up said `already there` ×2, live-drop cell wrote batch 3 | pass |
 | Files in the volume vs `data/*.csv` | byte-identical | identical (batch 3 written by the notebook) | pass |
 | Pipeline dry run (validate only) | graph, no data | 7 datasets defined, completed | pass |
-| `${source_path}` in `read_files` | substituted | read both files | pass |
+| `source_path` substitution in `read_files` (legacy dollar-sign syntax, since migrated to `:source_path`) | substituted | read both files | pass |
 | Row counts, first run | 1160 / 1156 / 1150 / 1155 | 1160 / 1156 / 1150 / 1155; 193 store-days | pass |
 | Dropped rows / warned rows | R000035, R000124, R000578, R001155 / R000354, R000577 | same | pass |
 | Event log `failed_records` | `counts_add_up` 2, other five 1 | same | pass |
@@ -34,7 +34,7 @@ Code-first job: 144 s first run, 73–95 s later runs (5 tasks, about 10–30 s 
 One-off notebook runs: notebook 01 26 s, notebook 02 52 s, homework solution 29 s.
 
 **Still needs a manual check in the UI or a fresh account** (the API cannot show these):
-- The labels *+ New → ETL pipeline*, *Start with an empty file*, *Settings → Configuration → Add configuration*, *Dry run*,
+- The labels *+ New → ETL pipeline*, *Start with an empty file*, *Settings → Parameters → Edit*, *Dry run*,
   *Run pipeline → Full refresh all*, the *Data quality* tab, *+ New → Add or upload data → Upload files to a volume*,
   *Jobs & Pipelines → Create → Job*, *Add trigger → File arrival*, *Job notifications*, and GitHub's *Download raw file* / *Copy raw file*.
 - Whether uploading a new file starts the pipeline job by itself (the file-arrival trigger was saved and accepted, but no
