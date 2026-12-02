@@ -26,7 +26,7 @@ steps where possible. Objects carried a `_TEST` suffix; nothing outside `workspa
 | Code-first job after batches 1 + 2 | 1150 / 1155, gold = pipeline | 1160 / 1156 / 1150 / 1155 (1150 open), 1 tombstone; gold, current and history equal to the pipeline row by row | pass |
 | Code-first job after batch 3 | 1439 / 1446 | 1451 / 1447 / 1439 / 1446; equal to the pipeline | pass |
 | `99_reset` then re-run; then a run with no new files | same numbers | same numbers both times | pass |
-| Pipeline job with a file-arrival trigger (notebook 02 Part 4) | created, triggered, paused | **not run** (see below) | not tested |
+| Pipeline job with a file-arrival trigger (notebook 02 Part 4), 2 December | saves; *Run now* green; trigger paused | `session4_inventory_job_TEST` (id 113014295145114) saved with trigger UNPAUSED; *Run now* green in 62 s (pipeline update 49 s, cause `JOB_TASK`): 0 new rows into bronze/silver/CDC, no expectation metrics, the 4 MVs refreshed; counts still 1451 / 1447 / 1439 / 1446; trigger then PAUSED | pass |
 
 Durations (serverless, warm workspace; the first update came right after the dry run):
 dry run 26 s · first update 42 s · batch 3 update 64 s · homework update 50 s · full refresh 36 s (server-side, create to COMPLETED).
@@ -37,9 +37,24 @@ One-off notebook runs: notebook 01 26 s, notebook 02 52 s, homework solution 29 
 - The labels *+ New → ETL pipeline*, *Start with an empty file*, *Settings → Configuration → Add configuration*, *Dry run*,
   *Run pipeline → Full refresh all*, the *Data quality* tab, *+ New → Add or upload data → Upload files to a volume*,
   *Jobs & Pipelines → Create → Job*, *Add trigger → File arrival*, *Job notifications*, and GitHub's *Download raw file* / *Copy raw file*.
-- The pipeline job with a file-arrival trigger, and whether uploading batch 3 starts it by itself.
-  (A file-arrival trigger on `/Volumes/workspace/session4_practice/raw_files/` was saved without errors on the code-first job, paused.)
+- Whether uploading a new file starts the pipeline job by itself (the file-arrival trigger was saved and accepted, but no
+  new file was uploaded, so every expected count stays valid), and how long it takes to fire.
 - The catch-up cell writing batches 1 and 2 into an **empty** volume (here they were already uploaded; the same
   `write_files` function wrote batch 3, and `verify_and_simulate.py` checks that the generator matches the files).
 - Whether the editor creates new pipelines in development mode (this test set `development: true` through the API).
 - Serverless cold start on a fresh account.
+
+**The pipeline job (notebook 02 Part 4) as the Jobs API saves it.** Created with only what Part 4 asks for: one pipeline task
+(*Full refresh* off), a file-arrival trigger, a failure email. The API returned these settings; nothing in Part 4 or the README
+contradicts them:
+
+| Part 4 / UI step | Saved field | Value |
+|---|---|---|
+| Job name | `name` | `session4_inventory_job_TEST` |
+| Task type **Pipeline**, *Full refresh* off | `tasks[0].pipeline_task.pipeline_id`, `.full_refresh` | the pipeline id, `false` |
+| **Add trigger → File arrival**, storage location | `trigger.file_arrival.url`, `trigger.pause_status` | `/Volumes/workspace/session4_practice/raw_files/`, `UNPAUSED` → `PAUSED` |
+| **Job notifications → Failure** | `email_notifications.on_failure` | the email address |
+| (not in Part 4) | `max_concurrent_runs`, `queue.enabled` | `1`, `true` (defaults) |
+| (not in Part 4) | `tasks[0].run_if`, `timeout_seconds` | `ALL_SUCCESS`, `0` (defaults) |
+
+No compute settings: a pipeline task runs on the pipeline's own serverless compute.
