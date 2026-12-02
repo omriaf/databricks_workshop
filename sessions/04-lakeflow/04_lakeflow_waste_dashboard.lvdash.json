@@ -2,30 +2,30 @@
   "datasets": [
     {
       "name": "ds_alerts",
-      "displayName": "Latest waste alerts (waste_alerts, written by 03_Waste_Alert)",
+      "displayName": "Latest waste alerts (gold.waste_alerts, written by 03_Waste_Alert)",
       "queryLines": [
         "SELECT alert_time, threshold_pct, report_date, store_name, city, country, baked_units, wasted_units, waste_rate_pct\n",
-        "FROM session4_practice.waste_alerts\n",
-        "WHERE alert_time = (SELECT MAX(alert_time) FROM session4_practice.waste_alerts)\n",
+        "FROM gold.waste_alerts\n",
+        "WHERE alert_time = (SELECT MAX(alert_time) FROM gold.waste_alerts)\n",
         "ORDER BY waste_rate_pct DESC\n"
       ]
     },
     {
       "name": "ds_store_day",
-      "displayName": "Top 10 store-days by waste rate (gold_waste_by_store_day)",
+      "displayName": "Top 10 store-days by waste rate (gold.waste_by_store_day)",
       "queryLines": [
         "SELECT concat(store_name, ' · ', date_format(report_date, 'd MMM')) AS store_day, waste_rate_pct\n",
-        "FROM session4_practice.gold_waste_by_store_day\n",
+        "FROM gold.waste_by_store_day\n",
         "ORDER BY waste_rate_pct DESC, store_day\n",
         "LIMIT 10\n"
       ]
     },
     {
       "name": "ds_product",
-      "displayName": "Waste rate by product (gold_waste_by_product)",
+      "displayName": "Waste rate by product (gold.waste_by_product)",
       "queryLines": [
         "SELECT product, waste_rate_pct\n",
-        "FROM session4_practice.gold_waste_by_product\n",
+        "FROM gold.waste_by_product\n",
         "ORDER BY waste_rate_pct DESC\n"
       ]
     }
@@ -44,7 +44,7 @@
               "lines": [
                 "# Session 4 · Bakehouse waste\n",
                 "\n",
-                "Gold views from the pipeline `session4_inventory`, and the latest rows the job task `waste_alert` wrote to `waste_alerts`. The job refreshes this dashboard only when there are alerts. Queries use `session4_practice.<table>` in your workspace's default catalog (usually `workspace`)."
+                "Gold views from the pipeline `lakeflow_inventory`, and the latest rows the job task `waste_alert` wrote to `gold.waste_alerts`. The job refreshes this dashboard only when there are alerts. Queries use `gold.<table>` in your workspace's default catalog (usually `workspace`)."
               ]
             }
           },

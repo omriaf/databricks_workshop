@@ -8,7 +8,7 @@
 4. Simulates the pipeline (silver expectations + AUTO CDC SCD1/SCD2 + gold) to print the
    expected numbers used in the notebooks, after the first run (batches 1+2) and after batch 3.
 5. The waste-alert job task (03_Waste_Alert.sql): expected alert rows at both stages and both If/else branches;
-   the job spec Instructor/inventory_job.yaml (task keys, depends_on, outcome) and 04_Waste_Dashboard.lvdash.json.
+   the job spec Instructor/inventory_job.yaml (task keys, depends_on, outcome) and 04_lakeflow_waste_dashboard.lvdash.json.
 Exits non-zero if any check fails.
 """
 import csv
@@ -78,7 +78,7 @@ check(find_02 == find_sol, "find-catalog cell is identical in notebook 02 and In
 find_03 = shared_block(magic_lines(os.path.join(SESSION, "03_Waste_Alert.sql")), FB, FE)
 check(find_02 == find_03, "find-catalog cell is identical in notebook 02 and 03_Waste_Alert.sql")
 for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Homework.sql", "03_Waste_Alert.sql",
-          "04_Waste_Dashboard.lvdash.json", "pipeline/inventory_pipeline.sql", "Instructor/00_Lesson_Walkthrough.sql",
+          "04_lakeflow_waste_dashboard.lvdash.json", "pipeline/inventory_pipeline.sql", "Instructor/00_Lesson_Walkthrough.sql",
           "Instructor/homework_SOLUTION.sql", "Instructor/inventory_job.yaml"]:
     text = open(os.path.join(SESSION, f), encoding="utf-8").read()
     check("github.com/omriaf" not in text and "raw.githubusercontent" not in text,
@@ -100,6 +100,90 @@ for root, _, names in os.walk(SESSION):
                     continue
                 dollar_hits.append(f"{os.path.relpath(p, SESSION)}:{i}")
 check(not dollar_hits, f"no dollar-sign SQL parameters left ({dollar_hits or 'none'})")
+# 2b · names: only Session 4's own objects, in the shared bronze / silver / gold schemas -------------------
+# Session 2/3 own these tables in the same schemas. Nothing in this folder may create, replace, write or drop them.
+PROTECTED = re.compile(r"\b(bronze\.transactions|silver\.transactions|gold\.sales\w*|gold\.store_details|gold\.customer_\w+)\b", re.I)
+PIPELINE_TABLES = {"bronze.inventory", "silver.inventory", "silver.inventory_current", "silver.inventory_history",
+                   "gold.waste_by_store_day", "gold.waste_by_product", "gold.waste_by_supplier"}
+ALLOWED_SQL_TARGETS = PIPELINE_TABLES | {"gold.sell_through_by_city",  # homework MV (added to the pipeline)
+                                         "gold.waste_alerts",          # 01 pre-creates it, 03 writes it
+                                         "bronze.lakeflow_raw"}        # the raw landing volume
+WRITE = re.compile(r"\b(?:CREATE(?:\s+OR\s+(?:REFRESH|REPLACE))?(?:\s+TEMPORARY)?\s+(?:STREAMING\s+TABLE|MATERIALIZED\s+VIEW|TABLE|VIEW|VOLUME)"
+                   r"(?:\s+IF\s+NOT\s+EXISTS)?|AUTO\s+CDC\s+INTO|INSERT\s+(?:INTO|OVERWRITE)(?:\s+TABLE)?|MERGE\s+INTO"
+                   r"|DROP\s+(?:TABLE|VIEW|MATERIALIZED\s+VIEW|VOLUME)(?:\s+IF\s+EXISTS)?|TRUNCATE\s+TABLE|ALTER\s+(?:TABLE|VIEW)"
+                   r"|DELETE\s+FROM)\s+([`\w.{}]+)|\bUPDATE\s+([`\w.{}]+)\s+SET\b")  # SQL keywords are upper case here
+LIVE_HISTORY = os.path.join("Instructor", "live_validation.md")  # dated history: keeps the old names on purpose
+
+
+def session_files(exts):
+    for root, _, names in os.walk(SESSION):
+        for n in sorted(names):
+            p = os.path.join(root, n)
+            if n.endswith(exts) and os.path.abspath(p) != os.path.abspath(__file__) \
+                    and os.path.relpath(p, SESSION) != LIVE_HISTORY and "/data" not in os.path.relpath(p, SESSION):
+                yield p
+
+
+def code_text(path):
+    """The executable lines of a file: SQL outside comments, the %python cells of a SQL notebook, Python outside
+    comments, every line of YAML/JSON that is not a comment. Markdown (and # MAGIC markdown) is prose, not code."""
+    out, py_cell = [], False
+    for raw in open(path, encoding="utf-8").read().splitlines():
+        line = raw.strip()
+        if path.endswith(".sql"):
+            if line.startswith("-- COMMAND"):
+                py_cell = False
+            elif line.startswith("-- MAGIC"):
+                body = line[len("-- MAGIC"):].strip()
+                py_cell = py_cell or body == "%python"
+                if py_cell and body and not body.startswith(("#", "%")):
+                    out.append(body)
+            elif line and not line.startswith("--"):
+                out.append(line)
+        elif path.endswith(".py"):
+            if line and not line.startswith("#"):
+                out.append(line)
+        elif path.endswith((".yaml", ".yml", ".json")):
+            if line and not line.startswith("#"):
+                out.append(line)
+    return "\n".join(out)
+
+
+bad_protected, bad_drop_schema, bad_schema_create = [], [], []
+for p in session_files((".sql", ".py", ".yaml", ".yml", ".json")):
+    rel, code = os.path.relpath(p, SESSION), code_text(p)
+    if PROTECTED.search(code):
+        bad_protected.append(rel)
+    if re.search(r"\bDROP\s+(SCHEMA|DATABASE|CATALOG)\b", code, re.I):
+        bad_drop_schema.append(rel)
+    for m in re.finditer(r"\bCREATE\s+(OR\s+REPLACE\s+)?(SCHEMA|DATABASE)\b(\s+IF\s+NOT\s+EXISTS)?", code, re.I):
+        if m.group(1) or not m.group(3):
+            bad_schema_create.append(rel)
+check(not bad_protected, "no code in this folder names Session 2/3's tables (bronze.transactions, silver.transactions, "
+      f"gold.sales*, gold.store_details, gold.customer_*): {bad_protected or 'none'}")
+check(not bad_drop_schema, f"no code in this folder drops a schema, database or catalog: {bad_drop_schema or 'none'}")
+check(not bad_schema_create, f"every CREATE SCHEMA is IF NOT EXISTS (never OR REPLACE): {bad_schema_create or 'none'}")
+
+pipe_code = code_text(os.path.join(SESSION, "pipeline", "inventory_pipeline.sql"))
+created = re.findall(r"\bCREATE\s+OR\s+REFRESH\s+(?:STREAMING\s+TABLE|MATERIALIZED\s+VIEW)\s+([\w.]+)", pipe_code, re.I)
+cdc_targets = re.findall(r"\bAUTO\s+CDC\s+INTO\s+([\w.]+)", pipe_code, re.I)
+check(sorted(created) == sorted(PIPELINE_TABLES) and set(cdc_targets) <= PIPELINE_TABLES and len(cdc_targets) == 2,
+      f"pipeline SQL creates exactly the {len(PIPELINE_TABLES)} allowed schema-qualified names, AUTO CDC writes only into "
+      f"them: {sorted(created)}")
+check(not re.search(r"\bUSE\s+(CATALOG|SCHEMA)\b|\b\w+\.(bronze|silver|gold)\.\w+", pipe_code, re.I),
+      "pipeline SQL: no USE CATALOG / USE SCHEMA, no hardcoded catalog (uses the pipeline's default catalog)")
+bad_targets = []
+for p in session_files((".sql",)):
+    text = "\n".join(l.strip()[len("-- MAGIC"):].strip() if l.strip().startswith("-- MAGIC") else l
+                     for l in open(p, encoding="utf-8").read().splitlines())  # incl. SQL shown in markdown
+    for m in WRITE.finditer(text):
+        name = re.sub(r"^`?\{?\w*catalog\w*\}?`?\.", "", m.group(1) or m.group(2)).strip("`.")
+        if name.lower() not in ALLOWED_SQL_TARGETS:
+            bad_targets.append(f"{os.path.relpath(p, SESSION)}: {m.group(0)}")
+check(not bad_targets, f"every SQL notebook writes only Session 4's own names: {bad_targets or 'none'}")
+check(not re.search(r"session4", "".join(open(p, encoding="utf-8").read() for p in session_files(
+          (".sql", ".py", ".yaml", ".yml", ".json")))),
+      "no 'session4' object names left in code, notebooks, YAML or JSON (only the 'Session 4' prose title)")
 pipeline_sql = open(os.path.join(SESSION, "pipeline", "inventory_pipeline.sql"), encoding="utf-8").read()
 check("read_files(:source_path," in pipeline_sql, "pipeline reads the volume with the :source_path parameter marker")
 
@@ -185,8 +269,8 @@ for label, upto in (("FIRST RUN (batches 1 + 2)", 2), ("AFTER THE LIVE DROP (bat
     s = simulate(upto)
     cur = list(s["current"].values())
     print(f"\n=== {label} ===")
-    print(f"bronze_inventory rows: {len(s['bronze'])} | silver_inventory rows: {len(s['silver'])} "
-          f"| inventory_current rows: {len(cur)} | inventory_history rows: {len(s['history'])} "
+    print(f"bronze.inventory rows: {len(s['bronze'])} | silver.inventory rows: {len(s['silver'])} "
+          f"| silver.inventory_current rows: {len(cur)} | silver.inventory_history rows: {len(s['history'])} "
           f"(open versions: {sum(h['__END_AT'] is None for h in s['history'])})")
     print("expectation failed_records (cumulative):", s["failed"])
     if upto == 3:  # batch 3 alone (incremental update)
@@ -197,15 +281,15 @@ for label, upto in (("FIRST RUN (batches 1 + 2)", 2), ("AFTER THE LIVE DROP (bat
         print(f"   {h['report_id']} sold={h['sold_units']} wasted={h['wasted_units']} start={h['__START_AT']} end={h['__END_AT']}")
     t = agg(cur, lambda r: 0)[0]
     print(f"total baked={t[0]} sold={t[1]} wasted={t[2]} waste_rate_pct={rnd(100 * t[2] / t[0])}")
-    print("gold_waste_by_product:")
+    print("gold.waste_by_product:")
     for p, (b, so, w) in sorted(agg(cur, lambda r: r["product"]).items(), key=lambda kv: -kv[1][2] / kv[1][0]):
         print(f"   {p:24s} baked={b} sold={so} wasted={w} waste_rate_pct={rnd(100 * w / b)}")
-    print("gold_waste_by_supplier:")
+    print("gold.waste_by_supplier:")
     for sid, (b, so, w) in sorted(agg(cur, lambda r: r["supplierID"]).items()):
         name = SUPPLIERS.get(sid, {}).get("name", "Unknown supplier")
         print(f"   {sid} {name:18s} baked={b} wasted={w} waste_rate_pct={rnd(100 * w / b)}")
     sd = agg(cur, lambda r: (r["franchiseID"], r["report_date"]))
-    print(f"gold_waste_by_store_day rows: {len(sd)}")
+    print(f"gold.waste_by_store_day rows: {len(sd)}")
     for k in [(3000001, dt.date(2026, 11, 24)), (3000048, dt.date(2026, 11, 23))]:
         b, so, w = sd[k]
         print(f"   {k[0]} {STORES.get(k[0], {}).get('name', 'Unknown store')} {k[1]} baked={b} sold={so} wasted={w} waste_rate_pct={rnd(100 * w / b)}")
@@ -214,21 +298,21 @@ for label, upto in (("FIRST RUN (batches 1 + 2)", 2), ("AFTER THE LIVE DROP (bat
           [(k[0], STORES.get(k[0], {}).get("name", "Unknown store"), str(k[1]), rnd(100 * v[2] / v[0])) for k, v in worst])
 
 # Waste alert job task (03_Waste_Alert.sql) ---------------------------------------------------
-# The task flags store-days of gold_waste_by_store_day with waste_rate_pct > threshold (the MV's value, rounded to
+# The task flags store-days of gold.waste_by_store_day with waste_rate_pct > threshold (the MV's value, rounded to
 # 1 decimal), and sets the task value alert_count. The If/else task runs the dashboard refresh when alert_count > 0.
 ALERT = os.path.join(SESSION, "03_Waste_Alert.sql")
 JOB_SPEC = os.path.join(SESSION, "Instructor", "inventory_job.yaml")
-DASHBOARD = os.path.join(SESSION, "04_Waste_Dashboard.lvdash.json")
+DASHBOARD = os.path.join(SESSION, "04_lakeflow_waste_dashboard.lvdash.json")
 THRESHOLD, FALSE_BRANCH_THRESHOLD = 7.0, 8.0
 alert_text = open(ALERT, encoding="utf-8").read()
 check('dbutils.widgets.text("threshold", "7.0",' in alert_text, "03_Waste_Alert.sql: threshold box defaults to 7.0")
 check(alert_text.count("waste_rate_pct > CAST(:threshold AS DOUBLE)") == 4,
       "03_Waste_Alert.sql: the same threshold rule in the display, the INSERT, the task value and the raise_error example")
 check('dbutils.jobs.taskValues.set(key="alert_count"' in alert_text, "03_Waste_Alert.sql: sets the task value alert_count")
-ddl_03 = re.search(r"CREATE TABLE IF NOT EXISTS waste_alerts \(.*?;\n", alert_text, re.S)
-ddl_01 = re.search(r"CREATE TABLE IF NOT EXISTS session4_practice\.waste_alerts \(.*?;\n", open(SETUP, encoding="utf-8").read(), re.S)
-check(bool(ddl_03 and ddl_01) and ddl_01.group(0).replace("session4_practice.waste_alerts", "waste_alerts") == ddl_03.group(0),
-      "waste_alerts: notebook 01 Part A pre-creates it with exactly the CREATE TABLE IF NOT EXISTS of 03_Waste_Alert.sql")
+ddl_03 = re.search(r"CREATE TABLE IF NOT EXISTS gold\.waste_alerts \(.*?;\n", alert_text, re.S)
+ddl_01 = re.search(r"CREATE TABLE IF NOT EXISTS gold\.waste_alerts \(.*?;\n", open(SETUP, encoding="utf-8").read(), re.S)
+check(bool(ddl_03 and ddl_01) and ddl_01.group(0) == ddl_03.group(0),
+      "gold.waste_alerts: notebook 01 Part A pre-creates it with exactly the CREATE TABLE IF NOT EXISTS of 03_Waste_Alert.sql")
 
 
 def store_day_rates(upto):
@@ -323,13 +407,14 @@ check({"dashboard_id", "warehouse_id"} <= set(by_key.get("refresh_dashboard", {"
       "job spec: refresh_dashboard has dashboard_id and warehouse_id")
 
 dash = json.load(open(DASHBOARD, encoding="utf-8"))
-check(True, "04_Waste_Dashboard.lvdash.json parses as JSON")
+check(True, "04_lakeflow_waste_dashboard.lvdash.json parses as JSON")
 names = {d["name"] for d in dash["datasets"]}
 sql = {d["name"]: "".join(d["queryLines"]) for d in dash["datasets"]}
 check(all(l.endswith((" ", "\n")) for d in dash["datasets"] for l in d["queryLines"]), "dashboard: every queryLines entry ends in a space or newline")
-check(all(re.search(r"\bsession4_practice\.(gold_waste_by_store_day|gold_waste_by_product|waste_alerts)\b", q) for q in sql.values())
-      and not any(re.search(r"\b\w+\.session4_practice\.", q) for q in sql.values()),
-      "dashboard: datasets read session4_practice.* with no hardcoded catalog")
+check(all(re.findall(r"\bFROM\s+([\w.]+)", q) and all(t in ("gold.waste_by_store_day", "gold.waste_by_product", "gold.waste_alerts")
+                                                         for t in re.findall(r"\bFROM\s+([\w.]+)", q)) for q in sql.values()),
+      "dashboard: datasets read only gold.waste_by_store_day / gold.waste_by_product / gold.waste_alerts "
+      "(schema.table, no hardcoded catalog)")
 widgets = [l["widget"] for p in dash["pages"] for l in p["layout"]]
 ok = True
 for w in widgets:
@@ -362,7 +447,7 @@ print(f"         (rows evaluated: {len(hw['bronze'])}; silver rows unchanged: {l
 city = agg(list(hw["current"].values()),
            lambda r: (STORES[r["franchiseID"]]["city"], STORES[r["franchiseID"]]["country"]) if r["franchiseID"] in STORES else ("Unknown store", None))
 rows = sorted(((rnd(100 * so / b), c, n, b, so) for (c, n), (b, so, w) in city.items()), key=lambda x: (-x[0], x[1]))
-print(f"Task 2 · gold_sell_through_by_city rows: {len(rows)}")
+print(f"Task 2 · gold.sell_through_by_city rows: {len(rows)}")
 for r in rows[:3] + [x for x in rows if x[1] in ("Seattle", "Tokyo")] + rows[-1:]:
     print(f"   {r[1]:16s} {str(r[2]):10s} baked={r[3]} sold={r[4]} sell_through_pct={r[0]}")
 

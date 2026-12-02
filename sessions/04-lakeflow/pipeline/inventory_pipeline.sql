@@ -1,13 +1,15 @@
 -- Session 4 · Bakehouse inventory & waste pipeline (Lakeflow Spark Declarative Pipelines)
--- Paste this whole file into ONE pipeline: New → ETL pipeline.
--- Pipeline settings: default catalog = workspace, default schema = session4_practice,
--- and one parameter (Settings → Parameters): source_path = /Volumes/workspace/session4_practice/raw_files/
+-- Paste this whole file into ONE pipeline: New → ETL pipeline, named lakeflow_inventory.
+-- Pipeline settings: default catalog = workspace, default schema = silver,
+-- and one parameter (Settings → Parameters): source_path = /Volumes/workspace/bronze/lakeflow_raw/
 -- Notebook 01 prints these values for your catalog. Nothing in this file needs editing.
 -- :source_path is a pipeline parameter (named parameter marker); the value comes from pipeline settings.
+-- One pipeline, three schemas: every name below is schema-qualified (bronze. / silver. / gold.) and uses the
+-- pipeline's default catalog. It creates only these 8 tables, next to Session 2's tables, and never changes those.
 
 -- BRONZE · a streaming table: keeps every source row, with CSV column types inferred; no quality filtering yet.
 -- Each run reads only the files it has not seen yet (tracked in its checkpoint). A full refresh replays all files.
-CREATE OR REFRESH STREAMING TABLE bronze_inventory
+CREATE OR REFRESH STREAMING TABLE bronze.inventory
 COMMENT 'Added in Session 4. Raw franchise inventory reports, one row per CSV line, column types inferred, no quality filtering.'
 AS SELECT *,
   _metadata.file_name AS source_file,
@@ -16,7 +18,7 @@ FROM STREAM read_files(:source_path, format => 'csv', header => true, inferColum
 
 -- SILVER · clear types, plus expectations (data quality rules).
 -- No ON VIOLATION = warn: keep the row, count it. DROP ROW = leave the row out, count it.
-CREATE OR REFRESH STREAMING TABLE silver_inventory (
+CREATE OR REFRESH STREAMING TABLE silver.inventory (
   CONSTRAINT has_product         EXPECT (product IS NOT NULL)                                       ON VIOLATION DROP ROW,
   CONSTRAINT non_negative_counts EXPECT (baked_units >= 0 AND sold_units >= 0 AND wasted_units >= 0) ON VIOLATION DROP ROW,
   CONSTRAINT waste_within_baked  EXPECT (wasted_units <= baked_units)                               ON VIOLATION DROP ROW,
@@ -41,27 +43,27 @@ AS SELECT
   UPPER(TRIM(operation))             AS operation,
   source_file,
   ingested_at
-FROM STREAM(bronze_inventory);
+FROM STREAM(bronze.inventory);
 
 -- CDC (change data capture) · stores re-send corrected reports and sometimes void one.
 -- AUTO CDC keeps the latest report per store + day + product, ordered by submitted_at.
 -- SCD Type 1 = only the current version. SCD Type 2 = every version, with __START_AT / __END_AT.
-CREATE OR REFRESH STREAMING TABLE inventory_current
+CREATE OR REFRESH STREAMING TABLE silver.inventory_current
 COMMENT 'Added in Session 4. Current inventory report per store, day and product (SCD Type 1). Corrections replace, voids remove.';
 
-CREATE FLOW inventory_current_cdc AS AUTO CDC INTO inventory_current
-FROM STREAM(silver_inventory)
+CREATE FLOW inventory_current_cdc AS AUTO CDC INTO silver.inventory_current
+FROM STREAM(silver.inventory)
 KEYS (franchiseID, report_date, product)
 APPLY AS DELETE WHEN operation = 'DELETE'
 SEQUENCE BY submitted_at
 COLUMNS * EXCEPT (operation, source_file, ingested_at)
 STORED AS SCD TYPE 1;
 
-CREATE OR REFRESH STREAMING TABLE inventory_history
+CREATE OR REFRESH STREAMING TABLE silver.inventory_history
 COMMENT 'Added in Session 4. Every version of every inventory report (SCD Type 2): the audit trail of corrections and voids.';
 
-CREATE FLOW inventory_history_cdc AS AUTO CDC INTO inventory_history
-FROM STREAM(silver_inventory)
+CREATE FLOW inventory_history_cdc AS AUTO CDC INTO silver.inventory_history
+FROM STREAM(silver.inventory)
 KEYS (franchiseID, report_date, product)
 APPLY AS DELETE WHEN operation = 'DELETE'
 SEQUENCE BY submitted_at
@@ -69,31 +71,31 @@ COLUMNS * EXCEPT (operation, source_file, ingested_at)
 STORED AS SCD TYPE 2;
 
 -- GOLD · materialized views: a result over all current data, up to date as of their last refresh.
--- They read inventory_current, so every correction and void flows through on the next run.
-CREATE OR REFRESH MATERIALIZED VIEW gold_waste_by_store_day
+-- They read silver.inventory_current, so every correction and void flows through on the next run.
+CREATE OR REFRESH MATERIALIZED VIEW gold.waste_by_store_day
 COMMENT 'Added in Session 4. Units baked, sold and wasted per store and day, with the waste rate in percent.'
 AS SELECT c.report_date, c.franchiseID,
   COALESCE(f.name, 'Unknown store') AS store_name, f.city, f.country, f.size,
   SUM(c.baked_units) AS baked_units, SUM(c.sold_units) AS sold_units, SUM(c.wasted_units) AS wasted_units,
   ROUND(100 * SUM(c.wasted_units) / SUM(c.baked_units), 1) AS waste_rate_pct
-FROM inventory_current c
+FROM silver.inventory_current c
 LEFT JOIN samples.bakehouse.sales_franchises f ON c.franchiseID = f.franchiseID
 GROUP BY ALL;
 
-CREATE OR REFRESH MATERIALIZED VIEW gold_waste_by_product
+CREATE OR REFRESH MATERIALIZED VIEW gold.waste_by_product
 COMMENT 'Added in Session 4. Units baked, sold and wasted per product, with the waste rate in percent.'
 AS SELECT product,
   SUM(baked_units) AS baked_units, SUM(sold_units) AS sold_units, SUM(wasted_units) AS wasted_units,
   ROUND(100 * SUM(wasted_units) / SUM(baked_units), 1) AS waste_rate_pct
-FROM inventory_current
+FROM silver.inventory_current
 GROUP BY ALL;
 
-CREATE OR REFRESH MATERIALIZED VIEW gold_waste_by_supplier
+CREATE OR REFRESH MATERIALIZED VIEW gold.waste_by_supplier
 COMMENT 'Added in Session 4. Units wasted per ingredient supplier. Unknown supplier IDs stay visible.'
 AS SELECT c.supplierID,
   COALESCE(s.name, 'Unknown supplier') AS supplier_name, s.ingredient,
   SUM(c.baked_units) AS baked_units, SUM(c.wasted_units) AS wasted_units,
   ROUND(100 * SUM(c.wasted_units) / SUM(c.baked_units), 1) AS waste_rate_pct
-FROM inventory_current c
+FROM silver.inventory_current c
 LEFT JOIN samples.bakehouse.sales_suppliers s ON c.supplierID = s.supplierID
 GROUP BY ALL;

@@ -15,6 +15,7 @@
 -- MAGIC %python
 -- MAGIC # --- BEGIN FIND CATALOG ---
 -- MAGIC # FIND YOUR CATALOG · leave the "catalog" box at the top empty and this cell finds it for you.
+-- MAGIC # It looks for the one catalog that has the pipeline's table silver.inventory_current.
 -- MAGIC # Type a catalog name in the box only if this cell asks you to, then run the cell again.
 -- MAGIC dbutils.widgets.text("catalog", "", "Catalog (empty = find it)")
 -- MAGIC
@@ -24,30 +25,38 @@
 -- MAGIC     except Exception:
 -- MAGIC         return False
 -- MAGIC
+-- MAGIC def _has_raw_volume(c):
+-- MAGIC     try:
+-- MAGIC         dbutils.fs.ls(f"/Volumes/{c}/bronze/lakeflow_raw/")
+-- MAGIC         return True
+-- MAGIC     except Exception:
+-- MAGIC         return False
+-- MAGIC
 -- MAGIC catalog = dbutils.widgets.get("catalog").strip()
 -- MAGIC if catalog:
--- MAGIC     if not _exists(spark.catalog.tableExists, f"`{catalog}`.session4_practice.inventory_current"):
--- MAGIC         raise Exception(f"Catalog '{catalog}' has no table session4_practice.inventory_current. "
+-- MAGIC     if not _exists(spark.catalog.tableExists, f"`{catalog}`.silver.inventory_current"):
+-- MAGIC         raise Exception(f"Catalog '{catalog}' has no table silver.inventory_current. "
 -- MAGIC                         "Check the name in the 'catalog' box, or empty the box to find it automatically.")
 -- MAGIC else:
 -- MAGIC     all_catalogs = [row[0] for row in spark.sql("SHOW CATALOGS").collect()]
--- MAGIC     with_schema = [c for c in all_catalogs if _exists(spark.catalog.databaseExists, f"`{c}`.session4_practice")]
--- MAGIC     with_table = [c for c in with_schema if _exists(spark.catalog.tableExists, f"`{c}`.session4_practice.inventory_current")]
+-- MAGIC     with_table = [c for c in all_catalogs if _exists(spark.catalog.tableExists, f"`{c}`.silver.inventory_current")]
 -- MAGIC     if len(with_table) == 1:
 -- MAGIC         catalog = with_table[0]
--- MAGIC     elif len(with_table) > 1 or (not with_table and len(with_schema) > 1):
--- MAGIC         raise Exception("More than one catalog has session4_practice: " + ", ".join(with_table or with_schema)
+-- MAGIC     elif len(with_table) > 1:
+-- MAGIC         raise Exception("More than one catalog has silver.inventory_current: " + ", ".join(with_table)
 -- MAGIC                         + ". Type the right one in the 'catalog' box at the top, then run this cell again.")
--- MAGIC     elif with_schema:
--- MAGIC         raise Exception(f"Catalog '{with_schema[0]}' has session4_practice but no inventory_current table yet. "
--- MAGIC                         "Run the pipeline first (notebook 01, Part C), then run this cell again.")
 -- MAGIC     else:
--- MAGIC         raise Exception("No catalog has the schema session4_practice yet. "
+-- MAGIC         with_volume = [c for c in all_catalogs if _has_raw_volume(c)]
+-- MAGIC         if with_volume:
+-- MAGIC             raise Exception(f"Catalog '{with_volume[0]}' has the volume bronze.lakeflow_raw but no table "
+-- MAGIC                             "silver.inventory_current yet. Run the pipeline first (notebook 01, Part C), "
+-- MAGIC                             "then run this cell again.")
+-- MAGIC         raise Exception("No catalog has the table silver.inventory_current yet. "
 -- MAGIC                         "Run notebook 01 and the pipeline first, then run this cell again.")
 -- MAGIC
+-- MAGIC # Only the catalog is set. Every query below names its schema: bronze., silver. or gold.
 -- MAGIC spark.sql("USE CATALOG IDENTIFIER(:c)", args={"c": catalog})
--- MAGIC spark.sql("USE SCHEMA session4_practice")
--- MAGIC print(f"Using catalog: {catalog} · schema: session4_practice")
+-- MAGIC print(f"Using catalog: {catalog} · schemas: bronze, silver, gold")
 -- MAGIC # --- END FIND CATALOG ---
 
 -- COMMAND ----------
@@ -55,7 +64,7 @@
 -- MAGIC %md
 -- MAGIC ## Task 1 · `known_supplier` (warn)
 -- MAGIC
--- MAGIC Add one line to the `CONSTRAINT` list of `silver_inventory` in the pipeline file. Put a comma after the line before it:
+-- MAGIC Add one line to the `CONSTRAINT` list of `silver.inventory` in the pipeline file. Put a comma after the line before it:
 -- MAGIC
 -- MAGIC ```sql
 -- MAGIC   CONSTRAINT counts_add_up       EXPECT (sold_units + wasted_units <= baked_units),
@@ -70,17 +79,17 @@
 -- COMMAND ----------
 
 -- MAGIC %md
--- MAGIC ## Task 2 · `gold_sell_through_by_city`
+-- MAGIC ## Task 2 · `gold.sell_through_by_city`
 -- MAGIC
 -- MAGIC Add this to the end of the pipeline file, then **Dry run** and **Run pipeline**:
 -- MAGIC
 -- MAGIC ```sql
--- MAGIC CREATE OR REFRESH MATERIALIZED VIEW gold_sell_through_by_city
+-- MAGIC CREATE OR REFRESH MATERIALIZED VIEW gold.sell_through_by_city
 -- MAGIC COMMENT 'Added in Session 4 (homework). Units sold as a percent of units baked, per city.'
 -- MAGIC AS SELECT COALESCE(f.city, 'Unknown store') AS city, f.country,
 -- MAGIC   SUM(c.baked_units) AS baked_units, SUM(c.sold_units) AS sold_units,
 -- MAGIC   ROUND(100 * SUM(c.sold_units) / SUM(c.baked_units), 1) AS sell_through_pct
--- MAGIC FROM inventory_current c
+-- MAGIC FROM silver.inventory_current c
 -- MAGIC LEFT JOIN samples.bakehouse.sales_franchises f ON c.franchiseID = f.franchiseID
 -- MAGIC GROUP BY ALL;
 -- MAGIC ```
@@ -92,7 +101,7 @@
 -- COMMAND ----------
 
 -- Check Task 2 (run after the pipeline has the new view). The first cell already chose your catalog and schema.
-SELECT * FROM gold_sell_through_by_city ORDER BY sell_through_pct DESC;
+SELECT * FROM gold.sell_through_by_city ORDER BY sell_through_pct DESC;
 
 -- COMMAND ----------
 
@@ -107,7 +116,7 @@ SELECT * FROM gold_sell_through_by_city ORDER BY sell_through_pct DESC;
 SELECT COUNT(*) AS corrected_reports
 FROM (
   SELECT franchiseID, report_date, product
-  FROM inventory_history
+  FROM silver.inventory_history
   GROUP BY ALL
   HAVING COUNT(*) > 1
 );
@@ -116,7 +125,7 @@ FROM (
 
 -- The details: every key with more than one version
 SELECT franchiseID, report_date, product, COUNT(*) AS versions
-FROM inventory_history
+FROM silver.inventory_history
 GROUP BY ALL
 HAVING COUNT(*) > 1
 ORDER BY versions DESC, franchiseID;

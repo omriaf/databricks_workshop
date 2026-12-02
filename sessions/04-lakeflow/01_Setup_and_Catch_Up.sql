@@ -10,7 +10,7 @@
 -- MAGIC
 -- MAGIC | Part | What you do | Time |
 -- MAGIC | --- | --- | --- |
--- MAGIC | A | Create the schema `session4_practice`, the volume `raw_files` and the empty alert table `waste_alerts` | 1 min |
+-- MAGIC | A | Make sure the schemas `bronze`, `silver` and `gold` exist; create the volume `bronze.lakeflow_raw` and the empty alert table `gold.waste_alerts` | 1 min |
 -- MAGIC | B | Upload `inventory_batch_1.csv` and `inventory_batch_2.csv` to the volume (or run the catch-up cell) | 2 min |
 -- MAGIC | C | Build and run the pipeline from `inventory_pipeline.sql` | 10 min |
 -- MAGIC | D | The live drop: add `inventory_batch_3.csv`; the job (notebook 02, Part 4) runs the pipeline again | 3 min |
@@ -19,7 +19,7 @@
 -- MAGIC
 -- MAGIC **Your catalog:** everything uses the catalog `workspace`. If your catalog has another name (see **Catalog** in the left sidebar), change it in **one place only**: the `catalog` box at the top of this notebook, after you run the first cell. The **Your paths** cell in Part A then prints every value you paste later, already set for your catalog. Notebook 02 finds your catalog by itself.
 -- MAGIC
--- MAGIC **Safe to re-run.** Nothing here deletes or replaces your work from Sessions 1–3. Everything goes into the new schema `session4_practice`.
+-- MAGIC **Safe to re-run.** Nothing here deletes or replaces your work from Sessions 1–3. Today's tables go into the same `bronze`, `silver` and `gold` schemas as Session 2's tables, under new names (`bronze.inventory`, `silver.inventory_current`, `gold.waste_by_store_day`, ...). The lab never changes Session 2's tables. Skipped Session 2? No problem: Part A creates the three schemas if they are missing.
 
 -- COMMAND ----------
 
@@ -30,22 +30,25 @@
 -- COMMAND ----------
 
 -- MAGIC %md
--- MAGIC ## Part A · Create the schema and the volume
+-- MAGIC ## Part A · The schemas and the volume
 -- MAGIC A **schema** groups tables, like a folder. A **volume** is a place in Unity Catalog for files, such as CSVs.
--- MAGIC The cell also creates the empty table `waste_alerts`. The job's alert task (notebook 03) fills it later; the pipeline never touches it.
+-- MAGIC We use the medallion schemas from Session 2: `bronze` (raw), `silver` (cleaned) and `gold` (ready for reports). `IF NOT EXISTS` leaves them, and every table in them, as they are.
+-- MAGIC The cell also creates the empty table `gold.waste_alerts`. The job's alert task (notebook 03) fills it later; the pipeline never touches it.
 
 -- COMMAND ----------
 
 USE CATALOG IDENTIFIER(:catalog);
 
-CREATE SCHEMA IF NOT EXISTS session4_practice
-COMMENT 'Added in Session 4. Bakehouse inventory and waste pipeline: raw files, bronze, silver, current, history and gold.';
+-- Created in Session 2. IF NOT EXISTS: if they are there, nothing changes (no comment, no owner, no table touched).
+CREATE SCHEMA IF NOT EXISTS bronze;
+CREATE SCHEMA IF NOT EXISTS silver;
+CREATE SCHEMA IF NOT EXISTS gold;
 
-CREATE VOLUME IF NOT EXISTS session4_practice.raw_files
+CREATE VOLUME IF NOT EXISTS bronze.lakeflow_raw
 COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files. The pipeline reads every file in it.';
 
 -- Empty until the job's alert task (03_Waste_Alert) runs. Same definition as in notebook 03.
-CREATE TABLE IF NOT EXISTS session4_practice.waste_alerts (
+CREATE TABLE IF NOT EXISTS gold.waste_alerts (
   alert_time     TIMESTAMP COMMENT 'When the alert task ran.',
   threshold_pct  DOUBLE    COMMENT 'The threshold used in that run, in percent.',
   report_date    DATE,
@@ -70,10 +73,11 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC %python
 -- MAGIC # YOUR PATHS · built from the "catalog" box. Copy from this output; never type a path by hand.
 -- MAGIC catalog = dbutils.widgets.get("catalog")
--- MAGIC volume_path = f"/Volumes/{catalog}/session4_practice/raw_files/"
--- MAGIC print(f"Upload the CSV files to the volume:         {catalog} → session4_practice → raw_files")
+-- MAGIC volume_path = f"/Volumes/{catalog}/bronze/lakeflow_raw/"
+-- MAGIC print(f"Upload the CSV files to the volume:         {catalog} → bronze → lakeflow_raw")
+-- MAGIC print(f"Pipeline name:                              lakeflow_inventory")
 -- MAGIC print(f"Pipeline default catalog:                   {catalog}")
--- MAGIC print(f"Pipeline default schema:                    session4_practice")
+-- MAGIC print(f"Pipeline default schema:                    silver")
 -- MAGIC print(f"Pipeline parameter key:                     source_path")
 -- MAGIC print(f"Pipeline parameter value:                   {volume_path}")
 -- MAGIC print(f"Job file-arrival trigger, storage location: {volume_path}")
@@ -87,7 +91,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC Today we use the simplest path: **upload files to a Unity Catalog volume**. The pipeline's bronze table then ingests them with **Auto Loader** (`read_files`), file by file. For real source systems you would use a Lakeflow Connect **managed connector** (for example Salesforce or SQL Server).
 -- MAGIC
 -- MAGIC 1. Click **+ New → Add or upload data → Upload files to a volume**.
--- MAGIC 2. Choose the volume shown in **Your paths** (usually **workspace → session4_practice → raw_files**).
+-- MAGIC 2. Choose the volume shown in **Your paths** (usually **workspace → bronze → lakeflow_raw**).
 -- MAGIC 3. Drag in **`inventory_batch_1.csv`** and **`inventory_batch_2.csv`**. Click **Upload**.
 -- MAGIC 4. Keep **`inventory_batch_3.csv`** for later. It is the "live drop" in Part D.
 -- MAGIC
@@ -102,7 +106,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC %python
 -- MAGIC # CATCH-UP · writes inventory_batch_1.csv and inventory_batch_2.csv into your volume. One click, safe to re-run.
 -- MAGIC import os
--- MAGIC VOLUME = f"/Volumes/{dbutils.widgets.get('catalog')}/session4_practice/raw_files"
+-- MAGIC VOLUME = f"/Volumes/{dbutils.widgets.get('catalog')}/bronze/lakeflow_raw"
 -- MAGIC
 -- MAGIC # --- BEGIN SHARED GENERATOR ---
 -- MAGIC import csv, hashlib, io
@@ -203,7 +207,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- COMMAND ----------
 
 -- MAGIC %python
--- MAGIC display(dbutils.fs.ls(f"/Volumes/{dbutils.widgets.get('catalog')}/session4_practice/raw_files/"))
+-- MAGIC display(dbutils.fs.ls(f"/Volumes/{dbutils.widgets.get('catalog')}/bronze/lakeflow_raw/"))
 
 -- COMMAND ----------
 
@@ -213,12 +217,12 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC **Lakeflow Spark Declarative Pipelines** (formerly DLT): you declare *what* each table is; Lakeflow works out the order, runs it, and checks the data.
 -- MAGIC
 -- MAGIC 1. Click **+ New → ETL pipeline** (or **Jobs & Pipelines → Create → ETL pipeline**). The **Lakeflow Pipelines Editor** opens.
--- MAGIC 2. Name it `session4_inventory`. Set the default **catalog** and **schema** to the values in **Your paths** (usually `workspace` and `session4_practice`).
+-- MAGIC 2. Name it `lakeflow_inventory`. Set the default **catalog** and **schema** to the values in **Your paths** (usually `workspace` and `silver`). The pipeline file names a schema for every table (`bronze.inventory`, `silver.inventory_current`, `gold.waste_by_store_day`, ...), so one pipeline writes into all three schemas.
 -- MAGIC 3. Start with an **empty file** and choose **SQL**.
 -- MAGIC 4. Go to the GitHub tab you opened from the Session 4 guide (README, step 5): `pipeline/inventory_pipeline.sql`. Click **Copy raw file** and paste it into the empty file. Do not change anything in it.
 -- MAGIC 5. Open the pipeline **Settings**. In the **Parameters** section click **Edit** and add one parameter, then click **Save**:
 -- MAGIC    - Key: `source_path`
--- MAGIC    - Value: copy *Pipeline parameter value* from **Your paths** (usually `/Volumes/workspace/session4_practice/raw_files/`)
+-- MAGIC    - Value: copy *Pipeline parameter value* from **Your paths** (usually `/Volumes/workspace/bronze/lakeflow_raw/`)
 -- MAGIC
 -- MAGIC    The pipeline file reads it as `:source_path`, a [pipeline parameter](https://docs.databricks.com/aws/en/ldp/parameters). Use **Parameters**, not **Configuration**.
 -- MAGIC 6. Click **Dry run**. It checks the code and draws the graph without writing data. Fix any red message before you go on.
@@ -229,12 +233,12 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC ### The words you will see in the graph
 -- MAGIC | Term | In one line |
 -- MAGIC | --- | --- |
--- MAGIC | **Streaming table** | A table that processes each source row once. Each run reads only the data it has not seen yet (tracked in its checkpoint); a full refresh replays everything. `bronze_inventory`, `silver_inventory` |
+-- MAGIC | **Streaming table** | A table that processes each source row once. Each run reads only the data it has not seen yet (tracked in its checkpoint); a full refresh replays everything. `bronze.inventory`, `silver.inventory` |
 -- MAGIC | **Expectation** | A data quality rule on a table. It can warn (keep and count), drop the row (leave it out and count), or fail the update. |
 -- MAGIC | **CDC** (change data capture) | Applying changes, such as a corrected or voided report, to a table that keeps one row per key. |
--- MAGIC | **SCD Type 1** | Keep only the latest version of each row. `inventory_current` |
--- MAGIC | **SCD Type 2** | Keep every version, with `__START_AT` and `__END_AT` showing when each was valid. `inventory_history` |
--- MAGIC | **Materialized view** | A stored query result over all current data, up to date as of its last refresh. `gold_waste_by_store_day`, `gold_waste_by_product`, `gold_waste_by_supplier` |
+-- MAGIC | **SCD Type 1** | Keep only the latest version of each row. `silver.inventory_current` |
+-- MAGIC | **SCD Type 2** | Keep every version, with `__START_AT` and `__END_AT` showing when each was valid. `silver.inventory_history` |
+-- MAGIC | **Materialized view** | A stored query result over all current data, up to date as of its last refresh. `gold.waste_by_store_day`, `gold.waste_by_product`, `gold.waste_by_supplier` |
 -- MAGIC
 -- MAGIC When the run is green, open **02_Explore_Schedule_and_Homework** to look at the results.
 -- MAGIC
@@ -243,6 +247,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC - *Path does not exist*: the `source_path` value in step 5 has a typo. Copy it again from **Your paths**.
 -- MAGIC - *Schema or catalog not found*: run Part A of this notebook first, and compare step 2 with **Your paths**.
 -- MAGIC - *No files found*: run the catch-up cell in Part B.
+-- MAGIC - *Table already exists* or *already managed by another pipeline*: a table with one of the 8 pipeline names (`bronze.inventory`, `silver.inventory`, `silver.inventory_current`, `silver.inventory_history`, `gold.waste_by_*`) is already there, for example from an earlier pipeline. Ask the presenter. Never drop a schema to fix it: `bronze`, `silver` and `gold` also hold Session 2's tables.
 
 -- COMMAND ----------
 
@@ -255,7 +260,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC 2. **The job runs it.** If you built the job in notebook 02, Part 4, with the **file-arrival** trigger, wait: it starts by itself within a few minutes. No trigger, or the trigger is paused? Open the job and click **Run now**. The job runs the pipeline, then the alert, the If/else and the dashboard refresh.
 -- MAGIC    - Only if you did **not** build the job: go back to the pipeline and click **Run pipeline** instead.
 -- MAGIC    - Do not do both. A pipeline runs one update at a time, so a **Run pipeline** click while the job is running does not give you a second, parallel update: it can make the job's pipeline task or your click fail. And an update you start by hand does not run the job's alert tasks.
--- MAGIC 3. Look at the pipeline graph (in the job run, click the pipeline task, or open the pipeline): `bronze_inventory` reads **only the new file** (291 rows), not all three. That is what a streaming table does.
+-- MAGIC 3. Look at the pipeline graph (in the job run, click the pipeline task, or open the pipeline): `bronze.inventory` reads **only the new file** (291 rows), not all three. That is what a streaming table does.
 -- MAGIC
 -- MAGIC If the next cell says *run the catch-up cell first*, run the catch-up cell in Part B, then run the next cell again. The catch-up cell skips files that are already there.
 
