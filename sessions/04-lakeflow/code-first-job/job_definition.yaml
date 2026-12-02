@@ -2,7 +2,7 @@
 #
 # Attendees: you do not need this file. Build the job in the UI instead (README.md, "Create the job"). This file can
 # NOT be pasted into the Jobs UI as is: the UI needs the absolute workspace path of each notebook, e.g.
-# /Workspace/Users/<you>/session4_code_first/01_bronze_autoloader.
+# /Workspace/Users/<you>/lakeflow_code_first/01_bronze_autoloader.
 #
 # Presenters: keep this file next to the notebooks, and include it from your bundle's databricks.yml, e.g.
 #   include:
@@ -13,16 +13,16 @@
 # Free Edition: serverless only (no cluster settings below = serverless), at most 5 concurrent tasks (this job runs 1 at a time).
 variables:
   catalog:
-    description: The Unity Catalog catalog that holds session4_practice (usually workspace).
+    description: The Unity Catalog catalog that holds the bronze / silver / gold schemas (usually workspace).
     default: workspace
 
 resources:
   jobs:
-    session4_code_first_job:
-      name: session4_code_first_job
+    lakeflow_inventory_code_first:
+      name: lakeflow_inventory_code_first
       description: >-
         Session 4, code-first: the inventory pipeline written as PySpark notebook tasks.
-        Writes only to <catalog>.session4_code_first.
+        Writes only *_code_first objects in <catalog>.bronze / .silver / .gold; never changes any other table there.
       max_concurrent_runs: 1   # never let two runs share the same checkpoints
       queue:
         enabled: true          # a file that arrives during a run waits for the next run
@@ -36,7 +36,7 @@ resources:
       trigger:
         pause_status: PAUSED
         file_arrival:
-          url: /Volumes/${var.catalog}/session4_practice/raw_files/
+          url: /Volumes/${var.catalog}/bronze/lakeflow_raw/
 
       email_notifications:
         on_failure:

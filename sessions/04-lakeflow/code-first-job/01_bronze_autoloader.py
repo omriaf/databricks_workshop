@@ -2,7 +2,7 @@
 # MAGIC %md
 # MAGIC # Code-first Job · 01 · Bronze with Auto Loader
 # MAGIC
-# MAGIC In the pipeline this was one statement: `CREATE OR REFRESH STREAMING TABLE bronze_inventory AS SELECT ... FROM STREAM read_files(...)`.
+# MAGIC In the pipeline this was one statement: `CREATE OR REFRESH STREAMING TABLE bronze.inventory AS SELECT ... FROM STREAM read_files(...)`.
 # MAGIC Here we write the stream ourselves with **Auto Loader** (`cloudFiles`), and we choose:
 # MAGIC
 # MAGIC - the **schema** (the pipeline inferred it; here we spell it out, and values that do not fit go to `_rescued_data`),
@@ -14,10 +14,9 @@
 
 dbutils.widgets.text("catalog", "workspace", "Catalog")
 catalog = dbutils.widgets.get("catalog")
-SCHEMA = f"{catalog}.session4_code_first"
-SOURCE_PATH = f"/Volumes/{catalog}/session4_practice/raw_files/"
-CHECKPOINT = f"/Volumes/{catalog}/session4_code_first/checkpoints/bronze_inventory"
-BRONZE = f"{SCHEMA}.bronze_inventory"
+SOURCE_PATH = f"/Volumes/{catalog}/bronze/lakeflow_raw/"
+CHECKPOINT = f"/Volumes/{catalog}/bronze/checkpoints_code_first/bronze_inventory"
+BRONZE = f"{catalog}.bronze.inventory_code_first"
 
 # COMMAND ----------
 

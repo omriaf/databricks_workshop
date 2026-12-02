@@ -12,7 +12,8 @@ and compares, after every job run, with
   (a) a model of AUTO CDC that sees every event in sequence order (the logic of scripts/verify_and_simulate.py),
   (b) the figures printed by scripts/verify_and_simulate.py itself (parsed from its output) whenever exactly
       files {1, 2} or {1, 2, 3} have been read: 1150 / 1155 and 1439 / 1446.
-Also checks that the three gold SELECTs in 04_gold.py are the pipeline's materialized-view queries, word for word.
+Also checks that the three gold SELECTs in 04_gold.py are the pipeline's materialized-view queries, word for word, and
+that the notebooks only name, and 99_reset only drops, the job's own *_code_first objects (never a schema).
 Every scenario is required: any file order, one or many micro-batches, and retries must give the same result.
 Exits non-zero if a check fails.
 """
@@ -95,8 +96,8 @@ def seq(r):  # the hand-written sequence: ORDER BY submitted_at, report_id
 class HandWritten:
     def __init__(self):
         self.silver, self.metrics = [], []
-        self.current = {}    # key -> row + is_deleted = inventory_current_with_tombstones
-        self.history = []    # inventory_history, rebuilt at the end of every run
+        self.current = {}    # key -> row + is_deleted = silver.inventory_current_with_tombstones_code_first
+        self.history = []    # silver.inventory_history_code_first, rebuilt at the end of every run
         self.committed = set()  # (table, batch_id) already appended: txnAppId / txnVersion
 
     def silver_batch(self, batch_id, bronze_rows):  # 02 · foreachBatch over bronze
@@ -119,7 +120,7 @@ class HandWritten:
             if t is None or seq(s) > seq(t):
                 self.current[k] = dict(s, is_deleted=s["operation"] == "DELETE")
 
-    def rebuild_history(self):  # 03 · CREATE OR REPLACE TABLE inventory_history AS ... over all of silver
+    def rebuild_history(self):  # 03 · CREATE OR REPLACE TABLE silver.inventory_history_code_first AS ... over all of silver
         per_key = defaultdict(list)
         for r in self.silver:
             per_key[key(r)].append(r)
@@ -134,7 +135,7 @@ class HandWritten:
                     self.history.append(dict({c: e[c] for c in KEYS + VALUES}, valid_from=e["submitted_at"],
                                              valid_to=changes[i + 1]["submitted_at"] if i + 1 < len(changes) else None))
 
-    def visible_current(self):  # the view inventory_current: WHERE NOT is_deleted
+    def visible_current(self):  # the view silver.inventory_current_code_first: WHERE NOT is_deleted
         return {k: r for k, r in self.current.items() if not r["is_deleted"]}
 
 
@@ -188,10 +189,10 @@ out = subprocess.run([sys.executable, "-I", os.path.join(SESSION, "scripts", "ve
 check(out.returncode == 0, "scripts/verify_and_simulate.py runs and passes")
 SIM = {}
 for label, section in re.findall(r"=== (FIRST RUN|AFTER THE LIVE DROP)[^=]*===\n(.*?)(?=\n===|\Z)", out.stdout, re.S):
-    nums = re.search(r"silver_inventory rows: (\d+) \| inventory_current rows: (\d+) \| inventory_history rows: (\d+) "
+    nums = re.search(r"silver.inventory rows: (\d+) \| silver.inventory_current rows: (\d+) \| silver.inventory_history rows: (\d+) "
                      r"\(open versions: (\d+)\)", section)
     tot = re.search(r"total baked=(\d+) sold=(\d+) wasted=(\d+)", section)
-    sd = re.search(r"gold_waste_by_store_day rows: (\d+)", section)
+    sd = re.search(r"gold.waste_by_store_day rows: (\d+)", section)
     SIM[frozenset({1, 2}) if label == "FIRST RUN" else frozenset({1, 2, 3})] = dict(
         silver=int(nums[1]), current=int(nums[2]), history=int(nums[3]), open=int(nums[4]),
         total=tuple(int(x) for x in tot.groups()), store_day=int(sd[1]))
@@ -209,16 +210,48 @@ check(all(n == 1 for n in ties.values()),
 
 
 def normalize(sql):
-    return " ".join(sql.replace("{SCHEMA}.", "").split())
+    # 04_gold.py reads {CURRENT_VIEW} (silver.inventory_current_code_first); the pipeline reads silver.inventory_current.
+    return " ".join(sql.replace("{CURRENT_VIEW}", "silver.inventory_current").split())
 
 
 pipeline_sql = open(os.path.join(SESSION, "pipeline", "inventory_pipeline.sql"), encoding="utf-8").read()
 gold_py = open(os.path.join(HERE, "04_gold.py"), encoding="utf-8").read()
-for name in ("gold_waste_by_store_day", "gold_waste_by_product", "gold_waste_by_supplier"):
-    mv = re.search(rf"MATERIALIZED VIEW {name}\nCOMMENT '[^']*'\nAS (.*?GROUP BY ALL);", pipeline_sql, re.S)
+for name in ("waste_by_store_day", "waste_by_product", "waste_by_supplier"):
+    mv = re.search(rf"MATERIALIZED VIEW gold\.{name}\nCOMMENT '[^']*'\nAS (.*?GROUP BY ALL);", pipeline_sql, re.S)
     hw = re.search(rf'"{name}": f"""\n(.*?GROUP BY ALL)"""', gold_py, re.S)
     check(bool(mv and hw) and normalize(mv[1]) == normalize(hw[1]),
-          f"04_gold.py {name}: same SELECT as the pipeline's materialized view (joins, names, unknown fallbacks, rounding)")
+          f"04_gold.py {name}: same SELECT as the pipeline's gold.{name} (joins, names, unknown fallbacks, rounding)")
+check("CREATE OR REPLACE TABLE {GOLD_SCHEMA}.{name}_code_first" in gold_py,
+      "04_gold.py writes gold.<name>_code_first, never the pipeline's gold.<name>")
+
+
+# ---------- names: the job only owns *_code_first objects in the shared bronze / silver / gold schemas ----------
+CODE_FIRST = {
+    "bronze.inventory_code_first", "silver.inventory_code_first", "silver.quality_metrics_code_first",
+    "silver.inventory_current_with_tombstones_code_first", "silver.inventory_current_code_first",
+    "silver.inventory_history_code_first", "gold.waste_by_store_day_code_first", "gold.waste_by_product_code_first",
+    "gold.waste_by_supplier_code_first", "bronze.checkpoints_code_first",
+}
+task_src = {f: open(os.path.join(HERE, f), encoding="utf-8").read()
+            for f in ("00_setup.py", "01_bronze_autoloader.py", "02_silver_quality.py", "03_cdc_scd1_scd2.py",
+                      "04_gold.py", "99_reset.py")}
+code = {f: "\n".join(l for l in t.splitlines() if not l.lstrip().startswith("#")) for f, t in task_src.items()}
+named = set()
+for f, t in code.items():
+    named |= set(re.findall(r"\{catalog\}\.((?:bronze|silver|gold)\.\w+)", t))
+    named |= {f"{a}.{b}" for a, b in re.findall(r"/Volumes/\{catalog\}/(bronze|silver|gold)/(\w+)", t)}
+named |= {f"gold.{n}_code_first" for n in re.findall(r'^    "(waste_by_\w+)": f"""', gold_py, re.M)}
+named -= {"bronze.lakeflow_raw"}  # the pipeline's raw volume: the job only reads it
+check(named == CODE_FIRST, f"job notebooks name exactly the {len(CODE_FIRST)} *_code_first objects (+ read bronze.lakeflow_raw)"
+      + ("" if named == CODE_FIRST else f": extra {sorted(named - CODE_FIRST)}, missing {sorted(CODE_FIRST - named)}"))
+check(not any(re.search(r"\bDROP\s+(SCHEMA|DATABASE|CATALOG)\b", t, re.I) for t in code.values()),
+      "no job notebook (00-04, 99) drops a schema, database or catalog")
+reset = {}
+exec(re.search(r"^VIEWS = .*?^VOLUMES = .*?$", task_src["99_reset.py"], re.S | re.M)[0], {}, reset)
+check(set(reset["VIEWS"] + reset["TABLES"] + reset["VOLUMES"]) == CODE_FIRST,
+      "99_reset.py drops exactly the *_code_first tables, view and checkpoint volume, one by one")
+check(re.findall(r'spark\.sql\(f?"([^"]*)"', code["99_reset.py"]) == ["DROP {kind} IF EXISTS {catalog}.{name}"],
+      "99_reset.py runs no other SQL than DROP {VIEW|TABLE|VOLUME} IF EXISTS on that list")
 
 
 # ---------- scenarios ----------
