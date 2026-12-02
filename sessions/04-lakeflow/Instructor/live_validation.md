@@ -8,7 +8,7 @@
 > `gold.sell_through_by_city`; pipeline `session4_inventory` → `lakeflow_inventory`; job `session4_inventory_job` →
 > `lakeflow_inventory_job`; dashboard `04_Waste_Dashboard` → `04_lakeflow_waste_dashboard`; schema
 > `session4_code_first` → `_code_first` objects in bronze / silver / gold, job `session4_code_first_job` →
-> `lakeflow_inventory_code_first`. Not yet re-validated live under the new names.
+> `lakeflow_inventory_code_first`. Re-validated live under the new names: see "2 December 2026 · shared medallion schemas" below.
 
 Run on a real Free Edition workspace (the shared presenter workspace), through the CLI/API, following the attendee
 steps where possible. Objects carried a `_TEST` suffix; nothing outside `workspace.session4_practice` and
