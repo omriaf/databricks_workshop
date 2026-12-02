@@ -268,7 +268,7 @@ LIMIT 5;
 -- MAGIC **The job graph, in words:** four boxes in a line. `run_pipeline` → `waste_alert` → `check_alerts`, and from `check_alerts` a **true** arrow to `refresh_dashboard`. The **false** side has no task: if there are no alerts, nothing more runs and the job still ends green.
 -- MAGIC
 -- MAGIC **What to expect** (threshold `7.0`): `waste_alert` finds **2** store-days, both after the first run and after batch 3 (the rows are listed at the top of `03_Waste_Alert`). So `alert_count` is **2**, `check_alerts` is **true**, and `refresh_dashboard` runs. Click `check_alerts` in the run to see how the condition was evaluated.
--- MAGIC To see the **false** branch: open the `waste_alert` task, change `threshold` to `8`, and click **Run now**. Now `alert_count` is **0**, and `refresh_dashboard` does not run. Change it back to `7.0` afterwards.
+-- MAGIC To see the **false** branch: open the `waste_alert` task, change `threshold` to `8`, and click **Run now**. Now `alert_count` is **0**, `check_alerts` is **false**, and `refresh_dashboard` does not run: the run shows it as **Excluded**, and the job is green. Change it back to `7.0` afterwards.
 -- MAGIC
 -- MAGIC **Free Edition:** keep the pipeline in **Triggered** mode. Never Continuous: the daily compute allowance would run out. After the workshop, click **Pause** on the trigger.
 -- MAGIC

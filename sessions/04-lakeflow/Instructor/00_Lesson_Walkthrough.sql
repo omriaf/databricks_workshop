@@ -173,12 +173,12 @@
 -- MAGIC 5. Select `check_alerts` → **Add task → Dashboard** `refresh_dashboard` · `04_Waste_Dashboard` · *Serverless Starter Warehouse* · **Depends on** `check_alerts (true)`.
 -- MAGIC 6. Point at the graph: four boxes, `run_pipeline → waste_alert → check_alerts`, and a **true** arrow to `refresh_dashboard`. The false side has no task.
 -- MAGIC
--- MAGIC **What we do: the live drop (about 2 min, mostly waiting)**
+-- MAGIC **What we do: the live drop (about 2 min, mostly waiting; a whole run takes about 2 min: pipeline ~50 s, `waste_alert` ~40 s, `check_alerts` 1 s, `refresh_dashboard` ~20 s, so talk through the graph while it runs)**
 -- MAGIC
 -- MAGIC 7. Upload `inventory_batch_3.csv` to the volume. Within a few minutes the job starts by itself (file arrival is checked about once a minute). Fallback: click **Run now** on the job.
 -- MAGIC 8. While it runs: the pipeline box turns green first; then `waste_alert` (output: **2** rows, `alert_count = 2`: Chiba Chews 26 Nov **7.7 %**, Golden Crumbs 24 Nov **7.1 %**); `check_alerts` → **true**; `refresh_dashboard` runs. Open the dashboard: the two alerts are in the table.
 -- MAGIC 9. If there is time: the graph shows **291** rows into bronze, only the new file. Notebook 02 3a: wasted is **5**; 3d: Tokyo Treats is now **6.9 %**, which is why it is no longer on the alert list.
--- MAGIC 10. Optional, only if ahead of time: change `threshold` to `8` on the `waste_alert` task and **Run now**: `alert_count = 0`, `check_alerts` is false, `refresh_dashboard` does not run, and the job is still green.
+-- MAGIC 10. Optional, only if ahead of time: change `threshold` to `8` on the `waste_alert` task and **Run now**: `alert_count = 0`, `check_alerts` is false, `refresh_dashboard` shows **Excluded** (not run), and the job is still green.
 -- MAGIC
 -- MAGIC **What we say**
 -- MAGIC - **Declarative for the tables, code for the rest, Jobs orchestrates both, and decides what happens next.**

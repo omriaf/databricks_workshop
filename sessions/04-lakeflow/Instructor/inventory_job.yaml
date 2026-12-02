@@ -77,7 +77,8 @@ resources:
             op: GREATER_THAN
             right: '0'
 
-        # 4 · Only on the true branch: refresh the published dashboard.
+        # 4 · Only on the true branch: refresh the published dashboard. On the false branch the run shows this task as
+        #     SKIPPED / EXCLUDED ("Excluded because its conditional dependency on check_alerts was not met.").
         - task_key: refresh_dashboard
           depends_on:
             - task_key: check_alerts
