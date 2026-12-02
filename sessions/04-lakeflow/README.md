@@ -12,9 +12,10 @@ No Python coding knowledge is needed, and no prior pipeline experience. The note
 
 1. Sign in to your [Free Edition workspace](https://www.databricks.com/learn/free-edition).
 2. Download the three data files below: open each file, click **Download raw file**, and save it in one folder. Do not open or change them.
-3. Download the two notebooks below the same way: open each file, click **Download raw file**.
-4. In Databricks, click **Workspace → Import → File**, and import both `.sql` notebooks.
+3. Download the three notebooks below the same way: open each file, click **Download raw file**.
+4. In Databricks, click **Workspace → Import → File**, and import the three `.sql` notebooks.
 5. Open the pipeline file below and keep the tab open. In the session you copy its text with **Copy raw file**.
+6. Optional: download the dashboard file `04_Waste_Dashboard.lvdash.json` and import it the same way. The job can refresh it; without it the job simply has one task less.
 
 That is all. In the session, notebook 01 creates the volume `/Volumes/workspace/session4_practice/raw_files/`, and you upload the CSV files there.
 
@@ -25,6 +26,8 @@ That is all. In the session, notebook 01 creates the volume `/Volumes/workspace/
 | Data, the live drop | [`data/inventory_batch_3.csv`](data/inventory_batch_3.csv) | open → **Download raw file** |
 | Notebook 01 | [`01_Setup_and_Catch_Up.sql`](01_Setup_and_Catch_Up.sql) | open → **Download raw file** → import |
 | Notebook 02 | [`02_Explore_Schedule_and_Homework.sql`](02_Explore_Schedule_and_Homework.sql) | open → **Download raw file** → import |
+| Notebook 03, the job's alert task | [`03_Waste_Alert.sql`](03_Waste_Alert.sql) | open → **Download raw file** → import |
+| Dashboard (optional) | [`04_Waste_Dashboard.lvdash.json`](04_Waste_Dashboard.lvdash.json) | open → **Download raw file** → import |
 | Pipeline (copy, no download) | [`pipeline/inventory_pipeline.sql`](pipeline/inventory_pipeline.sql) | open → **Copy raw file** in the session |
 
 **Could not download the files?** No problem. Notebook 01 has a **catch-up cell**: one click writes the same files into your volume.
@@ -36,12 +39,14 @@ If your catalog isn't `workspace` (check **Catalog** in the left sidebar), chang
 | File | Use it for |
 |---|---|
 | [01 — Setup and catch-up](01_Setup_and_Catch_Up.sql) | Create the schema and volume, upload the files (or run the one-click catch-up cell), build and run the pipeline, and the live drop. |
-| [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) | Follow the rows from bronze to gold, read the data quality numbers, see a corrected report in SCD Type 1 and Type 2, schedule the pipeline with a job, and the homework. Every query shows its expected result. |
+| [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) | Follow the rows from bronze to gold, read the data quality numbers, see a corrected report in SCD Type 1 and Type 2, build the job (pipeline → waste alert → If/else → dashboard refresh), and the homework. Every query shows its expected result. |
+| [03 — Waste alert](03_Waste_Alert.sql) | The job's second task: flags store-days whose waste rate is above a threshold (task parameter `threshold`, default 7.0 %), adds them to `session4_practice.waste_alerts`, and passes `alert_count` to the If/else task. |
+| [04 — Waste dashboard](04_Waste_Dashboard.lvdash.json) | Optional. A one-page dashboard (top store-days, waste by product, the latest alerts) that the job refreshes when there are alerts. Import it, choose your warehouse, publish it. It reads `session4_practice.*` in your default catalog. |
 | [pipeline/inventory_pipeline.sql](pipeline/inventory_pipeline.sql) | The whole pipeline in one SQL file, for the Lakeflow Pipelines Editor. |
 | [data/](data/) | The three CSV batches. |
 | [code-first-job/](code-first-job/) | Optional, presenter comparison: the same pipeline written as a code-first PySpark Job, orchestrated by Lakeflow Jobs, with the trade-offs of each approach. |
 
-Use **Serverless** compute for both notebooks. They contain a few ready-made Python cells (the catalog box, the printed paths and the catch-up), so a SQL warehouse is not enough. You do not need to write or read Python.
+Use **Serverless** compute for the notebooks. They contain a few ready-made Python cells (the catalog box, the printed paths and the catch-up), so a SQL warehouse is not enough. You do not need to write or read Python.
 
 ## What we will build
 
@@ -68,7 +73,7 @@ raw_files volume ─▶ bronze_inventory ─▶ silver_inventory ─┬─▶ in
 | 2 · Build | **+ New → ETL pipeline**, paste the SQL file, add the `source_path` parameter (**Settings → Parameters → Edit**), **Dry run**, **Run pipeline** |
 | 3 · Trust | The pipeline graph, the **Data quality** tab, and what silver left out |
 | 4 · Correct | A store re-sends yesterday's report: SCD Type 1 shows the fix, SCD Type 2 keeps the history |
-| 5 · Schedule | A **Lakeflow Job** with a file-arrival trigger and a failure email; then the live drop of batch 3 |
+| 5 · Orchestrate | A **Lakeflow Job**: the pipeline, then a waste-alert notebook, an **If/else** decision and a dashboard refresh; a file-arrival trigger and a failure email; then the live drop of batch 3 |
 
 ## Free Edition notes
 
@@ -95,6 +100,7 @@ You can ignore these files as an attendee.
 
 - [Instructor/00_Lesson_Walkthrough.sql](Instructor/00_Lesson_Walkthrough.sql): the timed lesson flow, what to click and what to say, and the presenter checklist.
 - [Instructor/homework_SOLUTION.sql](Instructor/homework_SOLUTION.sql): homework answers and SQL.
+- [Instructor/inventory_job.yaml](Instructor/inventory_job.yaml): the four-task job from notebook 02 Part 4, as a bundle resource (reference only; attendees use the UI).
 - [scripts/generate_inventory_data.py](scripts/generate_inventory_data.py): builds the three CSV files (deterministic, standard library only).
 - [scripts/verify_and_simulate.py](scripts/verify_and_simulate.py): checks the files and simulates the pipeline to produce every expected number in the notebooks.
 
@@ -111,6 +117,7 @@ These resources are optional enrichment:
 | Reading files | [`read_files` table-valued function](https://docs.databricks.com/aws/en/sql/language-manual/functions/read_files) |
 | Pipeline event log | [Pipeline event log](https://docs.databricks.com/aws/en/ldp/monitor-event-logs) |
 | Scheduling | [Trigger jobs when new files arrive](https://docs.databricks.com/aws/en/jobs/file-arrival-triggers) |
+| Branching and task values | [If/else task](https://docs.databricks.com/aws/en/jobs/if-else) · [Task values](https://docs.databricks.com/aws/en/jobs/task-values) · [Dashboard task](https://docs.databricks.com/aws/en/jobs/dashboard) |
 | Upload files | [Upload files to a Unity Catalog volume](https://docs.databricks.com/aws/en/ingestion/file-upload/upload-to-volume) |
 | Free Edition limits | [Databricks Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) |
 

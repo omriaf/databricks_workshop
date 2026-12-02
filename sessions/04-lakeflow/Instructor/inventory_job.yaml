@@ -1,0 +1,91 @@
+# Session 4 · the job from notebook 02, Part 4, as a Declarative Automation Bundles (DABs) resource.
+#
+# Presenter reference only. Attendees build this job in the UI (notebook 02, Part 4); this file is not for pasting
+# into the Jobs UI. It records exactly what the UI steps create: four tasks, a file-arrival trigger, a failure email.
+#
+#   run_pipeline ─▶ waste_alert ─▶ check_alerts ──true──▶ refresh_dashboard
+#   (pipeline)      (notebook 03)  (If/else:               (dashboard task, optional)
+#                                   alert_count > 0)
+#                                        └──false──▶ nothing runs; the job ends green
+#
+# To deploy it from a bundle, include this file from your databricks.yml (paths below are relative to THIS file):
+#   include:
+#     - sessions/04-lakeflow/Instructor/inventory_job.yaml
+#   databricks bundle deploy --var catalog=<your catalog>
+# The pipeline, the dashboard and the warehouse are looked up by name, because attendees create them in the UI.
+# If you skip the dashboard, delete the refresh_dashboard task and the dashboard_id and warehouse_id variables.
+#
+# No job parameters on purpose: job parameters are pushed down to every task that takes key-value parameters,
+# including the pipeline task. The threshold is a parameter of the waste_alert task only.
+variables:
+  catalog:
+    description: The Unity Catalog catalog that holds session4_practice (usually workspace). Used only for the trigger path.
+    default: workspace
+  pipeline_id:
+    description: The pipeline built in notebook 01, Part C.
+    lookup:
+      pipeline: session4_inventory
+  dashboard_id:
+    description: The dashboard imported from 04_Waste_Dashboard.lvdash.json (it must be published).
+    lookup:
+      dashboard: 04_Waste_Dashboard   # the name the import gives it (from the file name)
+  warehouse_id:
+    description: Free Edition's serverless starter warehouse (a dashboard task needs a serverless or pro warehouse).
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+resources:
+  jobs:
+    session4_inventory_job:
+      name: session4_inventory_job
+      description: >-
+        Session 4: run the inventory pipeline when a file arrives, then flag store-days with a high waste rate,
+        and refresh the waste dashboard only if there are alerts.
+
+      # Paused here; the attendee steps leave it unpaused during the session. Pause it after the session.
+      trigger:
+        pause_status: PAUSED
+        file_arrival:
+          url: /Volumes/${var.catalog}/session4_practice/raw_files/
+
+      email_notifications:
+        on_failure:
+          - you@example.com    # placeholder: your own email address
+
+      tasks:
+        # 1 · The whole declarative pipeline is ONE task: bronze → silver → AUTO CDC → gold.
+        - task_key: run_pipeline
+          pipeline_task:
+            pipeline_id: ${var.pipeline_id}
+            full_refresh: false
+
+        # 2 · Code for the rest: notebook 03 reads gold, writes waste_alerts, sets the task value alert_count.
+        - task_key: waste_alert
+          depends_on:
+            - task_key: run_pipeline
+          notebook_task:
+            notebook_path: ../03_Waste_Alert.sql
+            base_parameters:
+              threshold: '7.0'   # waste rate in percent; '8' makes the false branch run (0 alerts)
+
+        # 3 · If/else: decide what happens next. '>' compares numbers (only '==' and '!=' compare strings).
+        - task_key: check_alerts
+          depends_on:
+            - task_key: waste_alert
+          condition_task:
+            left: '{{tasks.waste_alert.values.alert_count}}'
+            op: GREATER_THAN
+            right: '0'
+
+        # 4 · Only on the true branch: refresh the published dashboard.
+        - task_key: refresh_dashboard
+          depends_on:
+            - task_key: check_alerts
+              outcome: 'true'
+          dashboard_task:
+            dashboard_id: ${var.dashboard_id}
+            warehouse_id: ${var.warehouse_id}
+            # Optional: email a snapshot of the dashboard after each refresh.
+            # subscription:
+            #   subscribers:
+            #     - user_name: you@example.com

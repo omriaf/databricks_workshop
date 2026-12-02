@@ -9,7 +9,7 @@
 -- MAGIC | 1 | Follow the rows from raw to trusted: bronze → silver → current → history → gold |
 -- MAGIC | 2 | See the data quality numbers |
 -- MAGIC | 3 | A corrected report: SCD Type 1 shows the fix, SCD Type 2 keeps the audit trail |
--- MAGIC | 4 | Schedule the pipeline with Lakeflow Jobs |
+-- MAGIC | 4 | Orchestrate with Lakeflow Jobs: the pipeline, a waste alert, an If/else decision and a dashboard refresh |
 -- MAGIC | 5 | Homework (about 30 minutes) |
 -- MAGIC
 -- MAGIC **Compute:** **Serverless** (top right). **Your catalog:** nothing to change. Run the first cell: it finds the one catalog that has your pipeline's tables (`session4_practice.inventory_current`). Only if it finds none or several, it tells you what to do. A name you type in the `catalog` box always wins.
@@ -239,22 +239,40 @@ LIMIT 5;
 -- COMMAND ----------
 
 -- MAGIC %md
--- MAGIC ## Part 4 · Production-ready: schedule the pipeline with Lakeflow Jobs
+-- MAGIC ## Part 4 · Production-ready: orchestrate the pipeline and what comes after it, with Lakeflow Jobs
 -- MAGIC
--- MAGIC A **job** runs tasks for you on a trigger. A pipeline task runs your pipeline exactly as the **Run pipeline** button does.
+-- MAGIC A **job** runs tasks for you on a trigger, in the order you set. The pipeline builds the trusted tables; the job decides what happens next.
+-- MAGIC **Declarative for the tables, code for the rest, and the job orchestrates both and decides what happens next.**
 -- MAGIC
--- MAGIC 1. Click **Jobs & Pipelines** in the left sidebar → **Create** → **Job**.
--- MAGIC 2. Name the job `session4_inventory_job`.
--- MAGIC 3. Add a task: **Task type** = **Pipeline**, **Pipeline** = `session4_inventory`. Leave *Full refresh* off. Click **Create task**.
--- MAGIC 4. Click **Add trigger** and choose **one** of these:
+-- MAGIC Before you start: import **`03_Waste_Alert.sql`** like notebooks 01 and 02 (**Workspace → Import → File**). Optional: import **`04_Waste_Dashboard.lvdash.json`** the same way, open it, choose your SQL warehouse if it asks, and click **Publish** (the job can only refresh a published dashboard). Its alert widgets stay empty until the alert task has run once.
+-- MAGIC
+-- MAGIC 1. Click **Jobs & Pipelines** in the left sidebar → **Create** → **Job**. Name the job `session4_inventory_job`.
+-- MAGIC 2. **Task 1, the pipeline.** **Task name** `run_pipeline`, **Type** **Pipeline**, **Pipeline** `session4_inventory`. Leave *Full refresh* off. Click **Create task**.
+-- MAGIC 3. **Task 2, the alert.** Click **Add task** → **Notebook**.
+-- MAGIC    - **Task name** `waste_alert` · **Source** Workspace · **Path**: pick your imported `03_Waste_Alert` with the file browser · **Compute** Serverless.
+-- MAGIC    - **Depends on** `run_pipeline`.
+-- MAGIC    - **Parameters** → **Add**: key `threshold`, value `7.0`. Click **Create task**.
+-- MAGIC 4. **Task 3, the decision.** Click **Add task** → **If/else condition**.
+-- MAGIC    - **Task name** `check_alerts` · **Depends on** `waste_alert`.
+-- MAGIC    - **Condition**: `{{tasks.waste_alert.values.alert_count}}` · operator `>` · `0`. Type the first box exactly: the UI does not suggest task value names. Click **Save task**.
+-- MAGIC 5. **Task 4, the dashboard (optional: only if you imported and published it).** Select `check_alerts` in the graph → **Add task** → **Dashboard**.
+-- MAGIC    - **Task name** `refresh_dashboard` · **Dashboard** `04_Waste_Dashboard` · **SQL warehouse** your serverless warehouse (in Free Edition the *Serverless Starter Warehouse*).
+-- MAGIC    - **Depends on** `check_alerts (true)` (the default). Optional: under **Subscribers** add yourself to get an email snapshot after each refresh. Click **Save task**.
+-- MAGIC    - Skipped the dashboard? Leave this task out. The job works the same with three tasks.
+-- MAGIC 6. Click **Add trigger** and choose **one** of these:
 -- MAGIC    - **File arrival**, storage location: the path printed by the cell below (usually `/Volumes/workspace/session4_practice/raw_files/`). The job starts when a new file lands. It checks about once a minute.
 -- MAGIC    - **Scheduled**, every day at 06:00, time zone *Asia/Jerusalem*.
--- MAGIC 5. Under **Job notifications**, add your email address for **Failure**.
--- MAGIC 6. Test it: if you have not done the live drop yet, upload `inventory_batch_3.csv` now (Part D of notebook 01). With the file-arrival trigger, the job starts by itself within a few minutes. Open **Runs** to watch it.
+-- MAGIC 7. Under **Job notifications**, add your email address for **Failure**.
+-- MAGIC 8. Test it: if you have not done the live drop yet, upload `inventory_batch_3.csv` now (Part D of notebook 01). With the file-arrival trigger, the job starts by itself within a few minutes. Or click **Run now**. Open **Runs** to watch it.
+-- MAGIC
+-- MAGIC **The job graph, in words:** four boxes in a line. `run_pipeline` → `waste_alert` → `check_alerts`, and from `check_alerts` a **true** arrow to `refresh_dashboard`. The **false** side has no task: if there are no alerts, nothing more runs and the job still ends green.
+-- MAGIC
+-- MAGIC **What to expect** (threshold `7.0`): `waste_alert` finds **2** store-days, both after the first run and after batch 3 (the rows are listed at the top of `03_Waste_Alert`). So `alert_count` is **2**, `check_alerts` is **true**, and `refresh_dashboard` runs. Click `check_alerts` in the run to see how the condition was evaluated.
+-- MAGIC To see the **false** branch: open the `waste_alert` task, change `threshold` to `8`, and click **Run now**. Now `alert_count` is **0**, and `refresh_dashboard` does not run. Change it back to `7.0` afterwards.
 -- MAGIC
 -- MAGIC **Free Edition:** keep the pipeline in **Triggered** mode. Never Continuous: the daily compute allowance would run out. After the workshop, click **Pause** on the trigger.
 -- MAGIC
--- MAGIC **Monitoring** in one line: the job's **Runs** page shows each run and its duration, and the pipeline's event log (Part 2) keeps every update and quality number.
+-- MAGIC **Monitoring** in one line: the job's **Runs** page shows each run, each task and its duration, and the pipeline's event log (Part 2) keeps every update and quality number.
 
 -- COMMAND ----------
 
@@ -296,6 +314,10 @@ LIMIT 5;
 -- MAGIC Expected: **5**. Tokyo Treats 24 November Golden Gate Ginger has **3** versions, the other four have 2.
 -- MAGIC
 -- MAGIC Why is the store `3000020` (23 November, Tokyo Tidbits) not one of them, even though it sent two reports? Look back at Part 1c.
+-- MAGIC
+-- MAGIC ### Extra ideas for the job (no expected numbers)
+-- MAGIC - Change the `threshold` parameter of the `waste_alert` task (try `6.8` or `8`), run the job, and compare `alert_count` and the rows in `waste_alerts`.
+-- MAGIC - **For each** is the other control-flow task: it runs one task once per item in a list. For example, run the alert notebook once per country.
 
 -- COMMAND ----------
 

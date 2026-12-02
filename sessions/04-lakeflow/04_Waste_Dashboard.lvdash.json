@@ -1,0 +1,321 @@
+{
+  "datasets": [
+    {
+      "name": "ds_alerts",
+      "displayName": "Latest waste alerts (waste_alerts, written by 03_Waste_Alert)",
+      "queryLines": [
+        "SELECT alert_time, threshold_pct, report_date, store_name, city, country, baked_units, wasted_units, waste_rate_pct\n",
+        "FROM session4_practice.waste_alerts\n",
+        "WHERE alert_time = (SELECT MAX(alert_time) FROM session4_practice.waste_alerts)\n",
+        "ORDER BY waste_rate_pct DESC\n"
+      ]
+    },
+    {
+      "name": "ds_store_day",
+      "displayName": "Top 10 store-days by waste rate (gold_waste_by_store_day)",
+      "queryLines": [
+        "SELECT concat(store_name, ' · ', date_format(report_date, 'd MMM')) AS store_day, waste_rate_pct\n",
+        "FROM session4_practice.gold_waste_by_store_day\n",
+        "ORDER BY waste_rate_pct DESC, store_day\n",
+        "LIMIT 10\n"
+      ]
+    },
+    {
+      "name": "ds_product",
+      "displayName": "Waste rate by product (gold_waste_by_product)",
+      "queryLines": [
+        "SELECT product, waste_rate_pct\n",
+        "FROM session4_practice.gold_waste_by_product\n",
+        "ORDER BY waste_rate_pct DESC\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "waste",
+      "displayName": "Waste",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Session 4 · Bakehouse waste\n",
+                "\n",
+                "Gold views from the pipeline `session4_inventory`, and the latest rows the job task `waste_alert` wrote to `waste_alerts`. The job refreshes this dashboard only when there are alerts. Queries use `session4_practice.<table>` in your workspace's default catalog (usually `workspace`)."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_alerts",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_alerts",
+                  "fields": [
+                    {
+                      "name": "count(store_name)",
+                      "expression": "COUNT(`store_name`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "count(store_name)",
+                  "displayName": "Store-days above threshold"
+                }
+              },
+              "frame": {
+                "title": "Alerts in the latest alert run",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "top_store_days",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_store_day",
+                  "fields": [
+                    {
+                      "name": "store_day",
+                      "expression": "`store_day`"
+                    },
+                    {
+                      "name": "waste_rate_pct",
+                      "expression": "`waste_rate_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "waste_rate_pct",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Waste rate %"
+                },
+                "y": {
+                  "fieldName": "store_day",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Store · day"
+                }
+              },
+              "frame": {
+                "title": "Top 10 store-days by waste rate",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 5,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "waste_by_product",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_product",
+                  "fields": [
+                    {
+                      "name": "product",
+                      "expression": "`product`"
+                    },
+                    {
+                      "name": "waste_rate_pct",
+                      "expression": "`waste_rate_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "waste_rate_pct",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Waste rate %"
+                },
+                "y": {
+                  "fieldName": "product",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Product"
+                }
+              },
+              "frame": {
+                "title": "Waste rate by product",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "latest_alerts",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_alerts",
+                  "fields": [
+                    {
+                      "name": "alert_time",
+                      "expression": "`alert_time`"
+                    },
+                    {
+                      "name": "threshold_pct",
+                      "expression": "`threshold_pct`"
+                    },
+                    {
+                      "name": "report_date",
+                      "expression": "`report_date`"
+                    },
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    },
+                    {
+                      "name": "city",
+                      "expression": "`city`"
+                    },
+                    {
+                      "name": "country",
+                      "expression": "`country`"
+                    },
+                    {
+                      "name": "baked_units",
+                      "expression": "`baked_units`"
+                    },
+                    {
+                      "name": "wasted_units",
+                      "expression": "`wasted_units`"
+                    },
+                    {
+                      "name": "waste_rate_pct",
+                      "expression": "`waste_rate_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "alert_time",
+                    "displayName": "Alert time"
+                  },
+                  {
+                    "fieldName": "threshold_pct",
+                    "displayName": "Threshold %"
+                  },
+                  {
+                    "fieldName": "report_date",
+                    "displayName": "Report date"
+                  },
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store"
+                  },
+                  {
+                    "fieldName": "city",
+                    "displayName": "City"
+                  },
+                  {
+                    "fieldName": "country",
+                    "displayName": "Country"
+                  },
+                  {
+                    "fieldName": "baked_units",
+                    "displayName": "Baked"
+                  },
+                  {
+                    "fieldName": "wasted_units",
+                    "displayName": "Wasted"
+                  },
+                  {
+                    "fieldName": "waste_rate_pct",
+                    "displayName": "Waste rate %"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Latest alert run: store-days above the threshold",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 12,
+            "height": 5
+          }
+        }
+      ]
+    }
+  ]
+}
