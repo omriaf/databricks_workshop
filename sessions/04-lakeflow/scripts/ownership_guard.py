@@ -6,7 +6,10 @@ Session 4 shares the bronze / silver / gold schemas with Session 2/3, so every w
 It reads Python with the `ast` module (a .py notebook, or the %python cells of a SQL notebook, in order) and
 resolves each write target from the code: string constants, f-strings, tuples, lists, dicts, and `for` loops over
 them; `catalog`, `dbutils.widgets.get("catalog")` and `spark.catalog.currentCatalog()` become `{catalog}`.
-Anything it cannot resolve is marked `{?}` and reported, never silently allowed.
+Anything it cannot resolve is marked `{?}` and reported, never silently allowed: an unresolved .sql() argument
+(or any part of it), table name or path is a violation. The one documented exception is passed in by the caller
+(`allowed_unresolved`): the catch-up cell's file name, which verify_and_simulate.py proves is one of the 3 batch files.
+`self_test()` replays known bypasses (.format(), + with a parameter, ...) and must flag every one.
 
 Write sinks:
   SQL     the first argument of any `.sql(...)` call (spark.sql, session.sql): CREATE / REPLACE / INSERT / MERGE /
@@ -57,7 +60,9 @@ def _attr_chain(node):
 
 
 def ev(node, env):
-    """Static value of an expression: str / int / list / tuple / dict, or U when unknown."""
+    """Static value of an expression: str / int / bool / list / tuple / dict, or U when it cannot be resolved.
+    An f-string with an unresolved part keeps the resolved text and marks the rest {?} (so the target can still be
+    reported); every other unresolved expression is U. Callers reject any SQL or path that contains {?}."""
     if isinstance(node, ast.Constant):
         return node.value
     if isinstance(node, ast.Name):
@@ -68,11 +73,28 @@ def ev(node, env):
         out = []
         for v in node.values:
             x = ev(v.value, env) if isinstance(v, ast.FormattedValue) else v.value
-            out.append(str(x) if isinstance(x, (str, int, _Unk)) else UNK)
+            out.append(str(x) if isinstance(x, (str, int)) and not isinstance(x, bool) else UNK)
         return "".join(out)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         a, b = ev(node.left, env), ev(node.right, env)
-        return a + b if isinstance(a, str) and isinstance(b, str) else UNK
+        if isinstance(a, str) and isinstance(b, str):
+            return a + b
+        if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+            return list(a) + list(b)
+        return U
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        a, b = ev(node.left, env), ev(node.comparators[0], env)
+        if isinstance(a, _Unk) or isinstance(b, _Unk):
+            return U
+        op = node.ops[0]
+        try:
+            if isinstance(op, ast.Eq): return a == b
+            if isinstance(op, ast.NotEq): return a != b
+            if isinstance(op, ast.In): return a in b
+            if isinstance(op, ast.NotIn): return a not in b
+        except TypeError:
+            return U
+        return U
     if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         vals = [ev(e, env) for e in node.elts]
         return tuple(vals) if isinstance(node, ast.Tuple) else vals
@@ -81,6 +103,8 @@ def ev(node, env):
         if all(isinstance(k, str) for k in keys):
             return {k: ev(v, env) for k, v in zip(keys, node.values)}
         return U
+    if isinstance(node, (ast.ListComp, ast.GeneratorExp)):
+        return _comprehension(node, env)
     if isinstance(node, ast.Call):
         chain = _attr_chain(node.func)
         if chain[-2:] == ["widgets", "get"] and node.args and ev(node.args[0], env) == "catalog":
@@ -91,9 +115,43 @@ def ev(node, env):
             d = ev(node.func.value, env)
             if isinstance(d, dict):
                 return list(getattr(d, node.func.attr)())
-        if isinstance(node.func, ast.Attribute) and node.func.attr in ("join", "format", "strip", "lower", "upper"):
-            return UNK  # a string we do not evaluate
-    return U
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "join" and len(node.args) == 1:
+            sep, items = ev(node.func.value, env), ev(node.args[0], env)
+            if isinstance(sep, str) and isinstance(items, (list, tuple)) and all(isinstance(i, str) for i in items):
+                return sep.join(items)
+    return U  # .format(), function calls, attributes, subscripts, ...: not resolved
+
+
+def _comprehension(node, env, limit=200):
+    """[elt for t in it (if cond)...] over resolvable iterables; U if anything is unresolved."""
+    results = []
+
+    def gen(i, local):
+        if len(results) > limit:
+            raise ValueError
+        if i == len(node.generators):
+            results.append(ev(node.elt, local))
+            return
+        g = node.generators[i]
+        it = ev(g.iter, local)
+        if isinstance(it, dict):
+            it = list(it)
+        if not isinstance(it, (list, tuple)):
+            raise ValueError
+        for item in it:
+            inner = dict(local)
+            _bind(g.target, item, inner)
+            conds = [ev(c, inner) for c in g.ifs]
+            if any(not isinstance(c, bool) for c in conds):
+                raise ValueError
+            if all(conds):
+                gen(i + 1, inner)
+
+    try:
+        gen(0, dict(env))
+    except ValueError:
+        return U
+    return results
 
 
 def _bind(target, value, env):
@@ -114,8 +172,9 @@ class _Walker:
         self.writes = []  # (kind, op, resolved target, line)
 
     def sql(self, s, line):
-        if not isinstance(s, str):
-            self.writes.append(("sql", "unresolved SQL string", UNK, line))
+        if not isinstance(s, str) or UNK in s:
+            # A .sql() argument we cannot fully resolve could write anywhere: always a violation.
+            self.writes.append(("sql", "unresolved SQL string", s if isinstance(s, str) else UNK, line))
             return
         s = _strip_literals(s)
         for m in TABLE_WRITE.finditer(s):
@@ -235,14 +294,18 @@ def py_notebook(path):
     return open(path, encoding="utf-8").read()
 
 
-def violations(writes, tables, schemas, path_prefixes, where):
+def violations(writes, tables, schemas, path_prefixes, where, allowed_unresolved=()):
     """Compare writes with the allowlists. Tables: schema.name after removing `{catalog}.`. Schemas: only
-    CREATE SCHEMA IF NOT EXISTS on an allowed schema. Paths: must start with an allowed prefix (fully resolved)."""
+    CREATE SCHEMA IF NOT EXISTS on an allowed schema. Paths: must start with an allowed prefix and be fully resolved.
+    `allowed_unresolved`: exact (op, target) pairs that may contain {?}. The caller must prove separately what the {?}
+    can be (verify_and_simulate.py does this for the catch-up cell: the file name is one of the 3 batch files)."""
     bad = []
     for kind, op, t, line in writes:
         t = t.strip("`") if isinstance(t, str) else UNK
+        if (op, t) in allowed_unresolved:
+            continue
         if kind == "sql":
-            bad.append(f"{where}:{line}: {op}")
+            bad.append(f"{where}:{line}: {op}: {t[:120]}")
         elif kind == "table":
             name = t[len(CATALOG) + 1:] if t.startswith(CATALOG + ".") else t
             if UNK in name or name.lower() not in tables:
@@ -252,6 +315,40 @@ def violations(writes, tables, schemas, path_prefixes, where):
             if op != "CREATE SCHEMA IF NOT EXISTS" or name.lower() not in schemas:
                 bad.append(f"{where}:{line}: {op} {t}")
         elif kind == "path":
-            if not any(t.startswith(p) for p in path_prefixes):
+            if UNK in t or not any(t.startswith(p) for p in path_prefixes):
                 bad.append(f"{where}:{line}: {op} {t}")
     return bad
+
+
+# Regression snippets (code-first allowlist): each must give at least one violation; GOOD must give none.
+SELF_TEST_BAD = {
+    ".format() in spark.sql": 'spark.sql("DROP TABLE {}".format(name))',
+    "+ with a function parameter": 'def f(name):\n    spark.sql("DROP TABLE " + name)',
+    ".format() into saveAsTable": 'df.write.saveAsTable("{}.gold.x".format(catalog))',
+    "parameter into saveAsTable": 'def f(df, target):\n    df.write.saveAsTable(target)',
+    "static lowercase SQL with +": 'spark.sql("drop table " + "gold.other")',
+    "spark.table().write.mode().saveAsTable()": 'spark.table("gold.other").write.mode("overwrite").saveAsTable("gold.other")',
+    "f-string with an unresolved call": 'spark.sql(f"DROP TABLE {catalog}.{pick()}")',
+    "unresolved path": 'def f(p):\n    dbutils.fs.rm(p, True)',
+}
+SELF_TEST_GOOD = """
+T = ["silver.inventory_code_first"]
+for t in T:
+    spark.sql(f"DROP TABLE IF EXISTS {catalog}.{t}")
+K = ["a", "b"]
+ON = " AND ".join(f"t.{k} <=> s.{k}" for k in K)
+spark.sql(f"MERGE INTO {catalog}.silver.inventory_code_first t USING s ON {ON} WHEN MATCHED THEN DELETE")
+"""
+
+
+def self_test():
+    """Returns a list of failures (empty = the guard catches every known bypass and accepts the good snippet)."""
+    tables = {"silver.inventory_code_first"}
+    fails = []
+    for label, src in SELF_TEST_BAD.items():
+        if not violations(python_writes(src), tables, {"bronze", "silver", "gold"}, ["/Volumes/{catalog}/bronze/x/"], label):
+            fails.append(f"not flagged: {label}")
+    good = violations(python_writes(SELF_TEST_GOOD), tables, set(), [], "good")
+    if good:
+        fails.append(f"good snippet flagged: {good}")
+    return fails

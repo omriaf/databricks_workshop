@@ -11,6 +11,7 @@
    the job spec Instructor/inventory_job.yaml (task keys, depends_on, outcome) and 04_lakeflow_waste_dashboard.lvdash.json.
 Exits non-zero if any check fails.
 """
+import ast
 import csv
 import datetime as dt
 import importlib.util
@@ -187,9 +188,26 @@ check(not bad_targets, f"every SQL notebook writes only Session 4's own names: {
 # The Python side of the notebooks (%python cells of the SQL notebooks, and any .py notebook outside code-first-job,
 # which check_equivalence.py guards): every spark.sql / saveAsTable / toTable / checkpoint / file write must resolve
 # to a Session 4 name or path. See scripts/ownership_guard.py.
+sys.dont_write_bytecode = True  # no scripts/__pycache__ from loading the guard
 _spec = importlib.util.spec_from_file_location("ownership_guard", os.path.join(HERE, "ownership_guard.py"))
 guard = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard)
+check(not guard.self_test(), f"ownership guard self-test: every known bypass is flagged ({guard.self_test() or 'ok'})")
+# The one write whose target the guard cannot resolve: the catch-up cell's open(f"{VOLUME}/{name}", "w") in notebook 01.
+# It is allowed only because of what we prove here: write_files() skips every name not in its `names` argument
+# before it opens the file, and every write_files(...) call passes a literal list of the 3 batch file names.
+CATCH_UP_WRITE = ("open(write)", "/Volumes/{catalog}/bronze/lakeflow_raw/{?}")
+_tree = ast.parse(guard.sql_notebook_python(SETUP))
+_wf = [n for n in ast.walk(_tree) if isinstance(n, ast.FunctionDef) and n.name == "write_files"]
+_loop = _wf[0].body[0] if _wf and isinstance(_wf[0].body[0], ast.For) else None
+_guard_first = bool(_loop) and any(
+    isinstance(st, ast.If) and ast.unparse(st.test) == "name not in names" and isinstance(st.body[0], ast.Continue)
+    for st in _loop.body[: [i for i, st in enumerate(_loop.body) if isinstance(st, ast.With)][0]]) \
+    if _loop and any(isinstance(st, ast.With) for st in _loop.body) else False
+_calls = [n for n in ast.walk(_tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "write_files"]
+_names = [ast.literal_eval(c.args[0]) if c.args and isinstance(c.args[0], ast.List) else None for c in _calls]
+check(len(_wf) == 1 and _guard_first and _calls and all(isinstance(n, list) and set(n) <= set(FILES) for n in _names),
+      f"catch-up cell: the only unresolved file write is limited to the 3 batch files ({_names})")
 py_bad, py_writes = [], 0
 for p in session_files((".sql", ".py")):
     rel = os.path.relpath(p, SESSION)
@@ -200,7 +218,8 @@ for p in session_files((".sql", ".py")):
     writes = guard.python_writes(src)
     py_writes += len(writes)
     py_bad += guard.violations(writes, ALLOWED_SQL_TARGETS, {"bronze", "silver", "gold"},
-                               ["/Volumes/{catalog}/bronze/lakeflow_raw/"], rel)
+                               ["/Volumes/{catalog}/bronze/lakeflow_raw/"], rel,
+                               allowed_unresolved={CATCH_UP_WRITE} if p == SETUP else ())
 check(not py_bad, f"Python cells of the notebooks write only Session 4 names / bronze.lakeflow_raw "
       f"({py_writes} writes found): {py_bad or 'none'}")
 check(not re.search(r"session4", "".join(open(p, encoding="utf-8").read() for p in session_files(

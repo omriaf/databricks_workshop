@@ -256,9 +256,11 @@ check(re.findall(r'spark\.sql\(f?"([^"]*)"', code["99_reset.py"]) == ["DROP {kin
 
 # Every write of every notebook, resolved from the code (spark.sql / session.sql strings, saveAsTable, toTable,
 # insertInto, DeltaTable.forName, checkpoint locations, file writes): see ../scripts/ownership_guard.py.
+sys.dont_write_bytecode = True  # no scripts/__pycache__ from loading the guard
 _spec = importlib.util.spec_from_file_location("ownership_guard", os.path.join(SESSION, "scripts", "ownership_guard.py"))
 guard = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard)
+check(not guard.self_test(), f"ownership guard self-test: every known bypass is flagged ({guard.self_test() or 'ok'})")
 writes = {f: guard.python_writes(t) for f, t in task_src.items()}
 bad = sum((guard.violations(w, CODE_FIRST, {"bronze", "silver", "gold"},
                             ["/Volumes/{catalog}/bronze/checkpoints_code_first/"], f) for f, w in writes.items()), [])
