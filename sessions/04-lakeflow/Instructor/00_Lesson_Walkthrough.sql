@@ -48,6 +48,7 @@
 -- MAGIC 9. **Rehearse again / reset, safely.** `bronze`, `silver` and `gold` are shared with Session 2's tables: **never `DROP SCHEMA`** (not even `IF EXISTS ... CASCADE` "to start clean").
 -- MAGIC    - To replay the data: open the pipeline → **Run pipeline → Full refresh all**. It rebuilds only the pipeline's 7 tables from every file in `bronze.lakeflow_raw`. To replay without batch 3, delete that file from the volume first.
 -- MAGIC    - To remove the pipeline: delete it in *Jobs & Pipelines*. In the default publishing mode its 7 tables are **kept** (they can be queried, not updated), so a new pipeline with the same names would clash. Delete them with it via the API (`DELETE /api/2.0/pipelines/<id>?cascade=true`), or drop exactly these 7 one by one (`DROP TABLE` / `DROP MATERIALIZED VIEW`): `bronze.inventory`, `silver.inventory`, `silver.inventory_current`, `silver.inventory_history`, `gold.waste_by_store_day`, `gold.waste_by_product`, `gold.waste_by_supplier` ([docs](https://docs.databricks.com/aws/en/ldp/unity-catalog)).
+-- MAGIC    - Undoing the homework: taking `gold.sell_through_by_city` (or any dataset) out of the pipeline file does **not** drop it; the table stays, inactive (seen in the 2 December live test). Drop it by name: `DROP MATERIALIZED VIEW gold.sell_through_by_city`.
 -- MAGIC    - The alert log `gold.waste_alerts` is a normal table: empty it with `TRUNCATE TABLE gold.waste_alerts`. The code-first job has its own `99_reset` (only `_code_first` objects).
 
 -- COMMAND ----------

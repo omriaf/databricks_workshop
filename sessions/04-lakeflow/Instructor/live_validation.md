@@ -122,3 +122,52 @@ Notes:
 *Add task → Dashboard*, **Depends on** `check_alerts (true)`, the *Excluded* label on the run page, the dashboard rendering
 in a browser, the dashboard's **Data** tab catalog drop-down (README note for catalogs other than `workspace`), and
 running `03_Waste_Alert` interactively.
+
+## 2 December 2026 · shared medallion schemas
+
+The renamed lab (branch `lakeflow-naming-medallion` @ `3f6f002`), run with the **real** object names in the shared
+Free Edition presenter workspace (profile `il-webinars`, catalog `workspace`), through the CLI/API, following the
+attendee steps where the API allows. **Result: every number matched the verifier; Session 2/3's objects were not changed.**
+
+**Cleanup first (our old test objects only):** pipeline `session4_inventory_pipeline_TEST` deleted with `--cascade`
+(its 8 tables went with it), jobs `session4_inventory_job_TEST` and `session4_code_first_job_TEST` deleted, dashboard
+`04_Waste_Dashboard_TEST` trashed, schemas `workspace.session4_practice` and `workspace.session4_code_first` dropped by
+exact name (contents listed first: all ours), folder `session4_test/` deleted. Verified gone.
+
+| Step | Expected | Actual | |
+|---|---|---|---|
+| Snapshot before | none of the new names exist | 13 objects in bronze/silver/gold, all Session 2/3 (owners avraham.gorelik / ben.hazan); no Session 4 name present | pass |
+| Notebook 01, one-off run as a whole, **empty** volume | schemas no-op, volume + `gold.waste_alerts` created, catch-up writes batches 1 + 2 | green in 152 s. *Your paths*: `workspace → bronze → lakeflow_raw`, pipeline `lakeflow_inventory`, default catalog `workspace`, schema `silver`, `source_path` = trigger path = `/Volumes/workspace/bronze/lakeflow_raw/`. Catch-up: `written` ×2 (50,001 / 50,353 bytes); the live-drop cell (Part D) wrote batch 3 (25,242 bytes). All three byte-identical to `data/`. Batch 3 removed again for the trigger test | pass |
+| Pipeline `lakeflow_inventory` (serverless, triggered, default `workspace.silver`, parameter `source_path`), dry run | 7 datasets in 3 schemas | 33 s; flows `workspace.bronze.inventory`, `workspace.silver.inventory`, `silver.inventory_current` (CHANGE, flow `inventory_current_cdc`), `silver.inventory_history` (CHANGE), `gold.waste_by_store_day` / `_product` / `_supplier` (MV) | pass |
+| First update | 1160 / 1156 / 1150 / 1155 (1150 open), 193 store-days, totals 52129 / 48047 / 2930 | update 66 s; all the same; products, suppliers (4000099 *Unknown supplier*), top store-days 7.6 / 7.1 / 7.0, Tokyo Treats 2 versions; `event_log(TABLE(silver.inventory))` `failed_records`: `counts_add_up` 2, the other five 1 | pass |
+| Dashboard import of `04_lakeflow_waste_dashboard.lvdash.json`, publish on *Serverless Starter Warehouse* | imported name from the file name | display name `04_lakeflow_waste_dashboard`; published (`embed_credentials: false`) | pass |
+| Job `lakeflow_inventory_job` (4 tasks, `threshold` 7.0, file-arrival on `/Volumes/workspace/bronze/lakeflow_raw/` UNPAUSED); upload batch 3 | the trigger starts the job | run started by `FILE_ARRIVAL` **59 s** after the upload; green in 131 s: `run_pipeline` 82 s, `waste_alert` 26 s, `check_alerts` 1 s, `refresh_dashboard` 21 s | pass |
+| After batch 3 | 1451 / 1447 / 1439 / 1446 (1439 open), 241 store-days, 65254 / 60127 / 3672; bronze reads 291 rows only | the same; bronze update read 291 rows; Tokyo Treats 6.9 %, 3 versions R000295 → R001156 → R001449 | pass |
+| Alerts, threshold 7.0 | Chiba Chews 7.7 %, Golden Crumbs 7.1 %; true branch | `gold.waste_alerts` 2 rows, one `alert_time`; dashboard refreshed | pass |
+| Trigger paused; threshold 8, **Run now** | 0 alerts, false branch | green in 74 s; 0 rows inserted; `refresh_dashboard` `SKIPPED` / `EXCLUDED` (*"Excluded because its conditional dependency on check_alerts was not met."*); threshold set back to 7.0, trigger PAUSED | pass |
+| Notebook 02 before the homework | all green except the last cell | catalog detection: *Using catalog: workspace · schemas: bronze, silver, gold*; every query as titled; last cell fails with `TABLE_OR_VIEW_NOT_FOUND gold.sell_through_by_city`, as documented | pass |
+| Homework on a **copy** of the pipeline source (`inventory_pipeline_homework.sql`: `known_supplier` + `gold.sell_through_by_city`), pipeline pointed at the copy | Task 1: no metrics, then 1 after full refresh | normal update 66 s: no `known_supplier` metrics; **Full refresh all** 65 s: `known_supplier` 1 (`R000671`, supplier 4000099), silver 1447, all counts unchanged | pass |
+| Homework Task 2 / Task 3, homework solution notebook, notebook 02 again | 48 rows, Portland 93.5, Seattle 92.0, LV & SF 91.0, Unknown 94.9; 5 | the same; `homework_SOLUTION` green in 29 s, notebook 02 green in 52 s | pass |
+| Restore the attendee source | pipeline back to `inventory_pipeline.sql` | update 66 s, counts unchanged. **`gold.sell_through_by_city` stayed** (inactive, still owned by the pipeline) after it left the source: dropped it by name, deleted the copy; next update green (49 s) | pass, see note |
+| Code-first job `lakeflow_inventory_code_first` (absolute paths under `/Workspace/Users/<you>/lakeflow_code_first/`, `catalog` = `workspace`, trigger PAUSED), after all 3 batches | 1439 / 1446; equal to the pipeline | green in 121 s (setup 19, bronze 21, silver 34, cdc 26, gold 19 s): 1451 / 1447 / 1439 / 1446 (1439 open), 1 tombstone, 241 store-days, quality metrics as expected; `EXCEPT ALL` both ways = 0 for current, history (`__START_AT`/`__END_AT` vs `valid_from`/`valid_to`) and the three gold tables | pass |
+| `99_reset` (`confirm` = yes) | drops only the `_code_first` objects | 22 s; removed exactly the 8 tables, the view and `bronze.checkpoints_code_first`; nothing else removed, no schema dropped | pass |
+| Code-first job again | same numbers | green in 94 s; same numbers, `EXCEPT ALL` = 0 | pass |
+| **Session 2/3 untouched** (snapshot after vs before) | same type, owner, rows, Delta version | all 13 pre-existing objects identical: `bronze.customers` 300 v0, `bronze.pos_transactions` 3333 v1, `bronze.transactions` 3333 v5, volume `bronze.landing`, `silver.customers` 300 v2, `silver.stores` 48 v2, `silver.transactions` 3333 v13, `gold.customer_summary` 300 v6, `gold.daily_store_sales` 806 v2, `gold.sales` 3333 v20, `gold.store_details` 48 v3, metric views `gold.customer_metrics` / `gold.sales_metrics` (also same `updated_at`). Schemas bronze/silver/gold: same owner, no comment, `updated_at` unchanged. Only our 19 objects are new | pass |
+
+Notes from this run:
+- **A dataset removed from the pipeline file is not dropped.** After the homework, taking `gold.sell_through_by_city` out of
+  the source left the materialized view in place (inactive). The walkthrough's reset step now says to drop it by name.
+- **Pipeline deletion and `cascade`:** the docs say a deleted Unity Catalog pipeline keeps its tables unless `cascade=true`;
+  `databricks pipelines delete --help` (CLI 1.19) says deletion *cascades*. We passed `--cascade` explicitly. The default
+  was not tested; the guidance (Full refresh, or drop the 7 tables by name) does not depend on it.
+- **Dashboard lookup:** `GET /api/2.0/lakeview/dashboards` did not list the imported dashboard (4 others listed, retried
+  for 90 s); `lakeview get <workspace object id>` returned it (`dashboard_id` `01f1ee5b…`). The bundle file
+  `Instructor/inventory_job.yaml` looks the dashboard up by name; this was not tested with `bundle deploy`.
+- A one-off notebook run executes every cell, so notebook 01 run as a whole also writes batch 3 (Part D). Attendees run
+  the cells one by one.
+
+Objects left in place for demo prep (all real names): pipeline `lakeflow_inventory` (`26431506-ac4d-4674-b3a7-43392b2fcb34`),
+jobs `lakeflow_inventory_job` (159304634550902, trigger PAUSED, threshold 7.0) and `lakeflow_inventory_code_first`
+(100692901068668, trigger PAUSED), dashboard `04_lakeflow_waste_dashboard` (published), the 7 pipeline tables,
+`gold.waste_alerts` (2 rows), volume `bronze.lakeflow_raw` (3 files), the 10 `_code_first` objects, and the notebooks
+under `/Workspace/Users/uriel.berdugo@databricks.com/lakeflow/` and `.../lakeflow_code_first/`.
