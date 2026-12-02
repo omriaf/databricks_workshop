@@ -58,3 +58,26 @@ contradicts them:
 | (not in Part 4) | `tasks[0].run_if`, `timeout_seconds` | `ALL_SUCCESS`, `0` (defaults) |
 
 No compute settings: a pipeline task runs on the pipeline's own serverless compute.
+
+## 2 December 2026 · `source_path` as a pipeline parameter (`:source_path`)
+
+Why: the workspace showed *"SQL query contains a dollar sign parameter, … which is deprecated. Please migrate to the
+parameter marker syntax, :param."* for the old dollar-sign `read_files` path. The file now reads `read_files(:source_path, …)`
+and the value moves from **Settings → Configuration** to **Settings → Parameters** ([docs](https://docs.databricks.com/aws/en/ldp/parameters)).
+Same Free Edition workspace and `_TEST` pipeline as above, all 3 batches already in the volume, triggered only.
+
+| Step | Expected | Actual | |
+|---|---|---|---|
+| Old file (dollar-sign path + Configuration), dry run | completes | completed in 31 s; **no** deprecation message in the event log (0 of 357 events before, all `INFO`) | pass |
+| Migrated file, `source_path` still only in **Configuration**, dry run | fails clearly | failed in 4 s: *Found the unbound parameter: source_path. To use named SQL parameters in a pipeline, provide a value for this parameter in the pipeline settings or pass one when triggering the update.* | pass |
+| Configuration removed, `parameters: {source_path: …}` in pipeline settings, dry run | completes | completed in 5 s; the update records `parameters.source_path` from settings | pass |
+| Full refresh all | 1451 / 1447 / 1439 / 1446 | 1451 / 1447 / 1439 / 1446 from 3 files; completed in 49 s (create to COMPLETED); 66 events, all `INFO`, none mention *dollar* or *deprecated* | pass |
+
+Notes:
+- `GET /api/2.0/pipelines/{id}` (CLI 1.19) does **not** return `spec.parameters`, even though the setting is saved and
+  used. Check an update (`GET …/updates/{id}` → `parameters`) instead.
+- The deprecation warning never appeared in the event log, before or after. It appears to be an editor/workspace message;
+  confirm in the UI that it is gone after pasting the new file.
+
+**Still needs a manual check in the UI:** the *Settings → Parameters → Edit* label in the Lakeflow Pipelines Editor, and
+that the dollar-sign warning no longer shows for the pasted file.

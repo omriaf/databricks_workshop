@@ -1,8 +1,9 @@
 -- Session 4 · Bakehouse inventory & waste pipeline (Lakeflow Spark Declarative Pipelines)
 -- Paste this whole file into ONE pipeline: New → ETL pipeline.
 -- Pipeline settings: default catalog = workspace, default schema = session4_practice,
--- and one configuration value: source_path = /Volumes/workspace/session4_practice/raw_files/
+-- and one parameter (Settings → Parameters): source_path = /Volumes/workspace/session4_practice/raw_files/
 -- Notebook 01 prints these values for your catalog. Nothing in this file needs editing.
+-- :source_path is a pipeline parameter (named parameter marker); the value comes from pipeline settings.
 
 -- BRONZE · a streaming table: keeps every source row, with CSV column types inferred; no quality filtering yet.
 -- Each run reads only the files it has not seen yet (tracked in its checkpoint). A full refresh replays all files.
@@ -11,7 +12,7 @@ COMMENT 'Added in Session 4. Raw franchise inventory reports, one row per CSV li
 AS SELECT *,
   _metadata.file_name AS source_file,
   current_timestamp() AS ingested_at
-FROM STREAM read_files('${source_path}', format => 'csv', header => true, inferColumnTypes => true);
+FROM STREAM read_files(:source_path, format => 'csv', header => true, inferColumnTypes => true);
 
 -- SILVER · clear types, plus expectations (data quality rules).
 -- No ON VIOLATION = warn: keep the row, count it. DROP ROW = leave the row out, count it.

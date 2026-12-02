@@ -58,8 +58,8 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- MAGIC print(f"Upload the CSV files to the volume:         {catalog} → session4_practice → raw_files")
 -- MAGIC print(f"Pipeline default catalog:                   {catalog}")
 -- MAGIC print(f"Pipeline default schema:                    session4_practice")
--- MAGIC print(f"Pipeline configuration key:                 source_path")
--- MAGIC print(f"Pipeline configuration value:               {volume_path}")
+-- MAGIC print(f"Pipeline parameter key:                     source_path")
+-- MAGIC print(f"Pipeline parameter value:                   {volume_path}")
 -- MAGIC print(f"Job file-arrival trigger, storage location: {volume_path}")
 
 -- COMMAND ----------
@@ -200,9 +200,11 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- MAGIC 2. Name it `session4_inventory`. Set the default **catalog** and **schema** to the values in **Your paths** (usually `workspace` and `session4_practice`).
 -- MAGIC 3. Start with an **empty file** and choose **SQL**.
 -- MAGIC 4. Go to the GitHub tab you opened from the Session 4 guide (README, step 5): `pipeline/inventory_pipeline.sql`. Click **Copy raw file** and paste it into the empty file. Do not change anything in it.
--- MAGIC 5. Open the pipeline **Settings** → **Configuration** → **Add configuration**:
+-- MAGIC 5. Open the pipeline **Settings**. In the **Parameters** section click **Edit** and add one parameter, then click **Save**:
 -- MAGIC    - Key: `source_path`
--- MAGIC    - Value: copy *Pipeline configuration value* from **Your paths** (usually `/Volumes/workspace/session4_practice/raw_files/`)
+-- MAGIC    - Value: copy *Pipeline parameter value* from **Your paths** (usually `/Volumes/workspace/session4_practice/raw_files/`)
+-- MAGIC
+-- MAGIC    The pipeline file reads it as `:source_path`, a [pipeline parameter](https://docs.databricks.com/aws/en/ldp/parameters). Use **Parameters**, not **Configuration**.
 -- MAGIC 6. Click **Dry run**. It checks the code and draws the graph without writing data. Fix any red message before you go on.
 -- MAGIC 7. Click **Run pipeline**. The first start of serverless compute can take a few minutes. That is normal.
 -- MAGIC
@@ -221,7 +223,8 @@ COMMENT 'Added in Session 4. Landing place for the franchise inventory CSV files
 -- MAGIC When the run is green, open **02_Explore_Schedule_and_Homework** to look at the results.
 -- MAGIC
 -- MAGIC **If the run fails:**
--- MAGIC - *Path does not exist* or `${source_path}` in the error: the configuration in step 5 is missing or has a typo.
+-- MAGIC - *Found the unbound parameter: source_path*: the parameter in step 5 is missing, or was added under **Configuration** instead of **Parameters**.
+-- MAGIC - *Path does not exist*: the `source_path` value in step 5 has a typo. Copy it again from **Your paths**.
 -- MAGIC - *Schema or catalog not found*: run Part A of this notebook first, and compare step 2 with **Your paths**.
 -- MAGIC - *No files found*: run the catch-up cell in Part B.
 
