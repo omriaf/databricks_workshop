@@ -19,6 +19,7 @@ Exits non-zero if a check fails.
 """
 import csv
 import datetime as dt
+import importlib.util
 import itertools
 import os
 import re
@@ -252,6 +253,19 @@ check(set(reset["VIEWS"] + reset["TABLES"] + reset["VOLUMES"]) == CODE_FIRST,
       "99_reset.py drops exactly the *_code_first tables, view and checkpoint volume, one by one")
 check(re.findall(r'spark\.sql\(f?"([^"]*)"', code["99_reset.py"]) == ["DROP {kind} IF EXISTS {catalog}.{name}"],
       "99_reset.py runs no other SQL than DROP {VIEW|TABLE|VOLUME} IF EXISTS on that list")
+
+# Every write of every notebook, resolved from the code (spark.sql / session.sql strings, saveAsTable, toTable,
+# insertInto, DeltaTable.forName, checkpoint locations, file writes): see ../scripts/ownership_guard.py.
+_spec = importlib.util.spec_from_file_location("ownership_guard", os.path.join(SESSION, "scripts", "ownership_guard.py"))
+guard = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
+writes = {f: guard.python_writes(t) for f, t in task_src.items()}
+bad = sum((guard.violations(w, CODE_FIRST, {"bronze", "silver", "gold"},
+                            ["/Volumes/{catalog}/bronze/checkpoints_code_first/"], f) for f, w in writes.items()), [])
+check(not bad, f"every write in 00-04 and 99 resolves to a *_code_first object or bronze/checkpoints_code_first "
+      f"({sum(map(len, writes.values()))} writes): {bad or 'none'}")
+written = {t.split(".", 1)[1] for w in writes.values() for k, _, t, _ in w if k == "table"}
+check(written == CODE_FIRST, "the job writes all 10 *_code_first objects (each resolved from the code)")
 
 
 # ---------- scenarios ----------

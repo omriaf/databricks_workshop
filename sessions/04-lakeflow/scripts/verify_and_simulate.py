@@ -13,6 +13,7 @@ Exits non-zero if any check fails.
 """
 import csv
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -167,9 +168,11 @@ check(not bad_schema_create, f"every CREATE SCHEMA is IF NOT EXISTS (never OR RE
 pipe_code = code_text(os.path.join(SESSION, "pipeline", "inventory_pipeline.sql"))
 created = re.findall(r"\bCREATE\s+OR\s+REFRESH\s+(?:STREAMING\s+TABLE|MATERIALIZED\s+VIEW)\s+([\w.]+)", pipe_code, re.I)
 cdc_targets = re.findall(r"\bAUTO\s+CDC\s+INTO\s+([\w.]+)", pipe_code, re.I)
-check(sorted(created) == sorted(PIPELINE_TABLES) and set(cdc_targets) <= PIPELINE_TABLES and len(cdc_targets) == 2,
-      f"pipeline SQL creates exactly the {len(PIPELINE_TABLES)} allowed schema-qualified names, AUTO CDC writes only into "
-      f"them: {sorted(created)}")
+check(sorted(created) == sorted(PIPELINE_TABLES),
+      f"pipeline SQL creates exactly the {len(PIPELINE_TABLES)} allowed schema-qualified names, once each: {sorted(created)}")
+check(sorted(cdc_targets) == ["silver.inventory_current", "silver.inventory_history"],
+      f"pipeline SQL: exactly two AUTO CDC flows, one into silver.inventory_current and one into silver.inventory_history: "
+      f"{sorted(cdc_targets)}")
 check(not re.search(r"\bUSE\s+(CATALOG|SCHEMA)\b|\b\w+\.(bronze|silver|gold)\.\w+", pipe_code, re.I),
       "pipeline SQL: no USE CATALOG / USE SCHEMA, no hardcoded catalog (uses the pipeline's default catalog)")
 bad_targets = []
@@ -181,6 +184,25 @@ for p in session_files((".sql",)):
         if name.lower() not in ALLOWED_SQL_TARGETS:
             bad_targets.append(f"{os.path.relpath(p, SESSION)}: {m.group(0)}")
 check(not bad_targets, f"every SQL notebook writes only Session 4's own names: {bad_targets or 'none'}")
+# The Python side of the notebooks (%python cells of the SQL notebooks, and any .py notebook outside code-first-job,
+# which check_equivalence.py guards): every spark.sql / saveAsTable / toTable / checkpoint / file write must resolve
+# to a Session 4 name or path. See scripts/ownership_guard.py.
+_spec = importlib.util.spec_from_file_location("ownership_guard", os.path.join(HERE, "ownership_guard.py"))
+guard = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
+py_bad, py_writes = [], 0
+for p in session_files((".sql", ".py")):
+    rel = os.path.relpath(p, SESSION)
+    if p.endswith(".py") and (rel.startswith(("code-first-job", "scripts")) or
+                              not open(p, encoding="utf-8").read().startswith("# Databricks notebook source")):
+        continue
+    src = guard.sql_notebook_python(p) if p.endswith(".sql") else guard.py_notebook(p)
+    writes = guard.python_writes(src)
+    py_writes += len(writes)
+    py_bad += guard.violations(writes, ALLOWED_SQL_TARGETS, {"bronze", "silver", "gold"},
+                               ["/Volumes/{catalog}/bronze/lakeflow_raw/"], rel)
+check(not py_bad, f"Python cells of the notebooks write only Session 4 names / bronze.lakeflow_raw "
+      f"({py_writes} writes found): {py_bad or 'none'}")
 check(not re.search(r"session4", "".join(open(p, encoding="utf-8").read() for p in session_files(
           (".sql", ".py", ".yaml", ".yml", ".json")))),
       "no 'session4' object names left in code, notebooks, YAML or JSON (only the 'Session 4' prose title)")

@@ -107,6 +107,7 @@ You can ignore these files as an attendee.
 - [Instructor/inventory_job.yaml](Instructor/inventory_job.yaml): the four-task job `lakeflow_inventory_job` from notebook 02 Part 4, as a bundle resource (reference only; attendees use the UI).
 - [scripts/generate_inventory_data.py](scripts/generate_inventory_data.py): builds the three CSV files (deterministic, standard library only).
 - [scripts/verify_and_simulate.py](scripts/verify_and_simulate.py): checks the files and simulates the pipeline to produce every expected number in the notebooks.
+- [scripts/ownership_guard.py](scripts/ownership_guard.py): used by both checkers; finds every table, schema and path a notebook's Python writes to, so nothing outside Session 4's own names is touched.
 
 ## Learn more
 
