@@ -7,10 +7,13 @@
 3. The CSVs parse, have the expected row counts, and every deliberate dirty case is present.
 4. Simulates the pipeline (silver expectations + AUTO CDC SCD1/SCD2 + gold) to print the
    expected numbers used in the notebooks, after the first run (batches 1+2) and after batch 3.
+5. The waste-alert job task (03_Waste_Alert.sql): expected alert rows at both stages and both If/else branches;
+   the job spec Instructor/inventory_job.yaml (task keys, depends_on, outcome) and 04_Waste_Dashboard.lvdash.json.
 Exits non-zero if any check fails.
 """
 import csv
 import datetime as dt
+import json
 import os
 import re
 import subprocess
@@ -72,8 +75,11 @@ FB, FE = "# --- BEGIN FIND CATALOG ---", "# --- END FIND CATALOG ---"
 find_02 = shared_block(magic_lines(os.path.join(SESSION, "02_Explore_Schedule_and_Homework.sql")), FB, FE)
 find_sol = shared_block(magic_lines(os.path.join(SESSION, "Instructor", "homework_SOLUTION.sql")), FB, FE)
 check(find_02 == find_sol, "find-catalog cell is identical in notebook 02 and Instructor/homework_SOLUTION.sql")
-for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Homework.sql", "pipeline/inventory_pipeline.sql",
-          "Instructor/00_Lesson_Walkthrough.sql", "Instructor/homework_SOLUTION.sql"]:
+find_03 = shared_block(magic_lines(os.path.join(SESSION, "03_Waste_Alert.sql")), FB, FE)
+check(find_02 == find_03, "find-catalog cell is identical in notebook 02 and 03_Waste_Alert.sql")
+for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Homework.sql", "03_Waste_Alert.sql",
+          "04_Waste_Dashboard.lvdash.json", "pipeline/inventory_pipeline.sql", "Instructor/00_Lesson_Walkthrough.sql",
+          "Instructor/homework_SOLUTION.sql", "Instructor/inventory_job.yaml"]:
     text = open(os.path.join(SESSION, f), encoding="utf-8").read()
     check("github.com/omriaf" not in text and "raw.githubusercontent" not in text,
           f"{f} has no branch-bound GitHub links")
@@ -206,6 +212,146 @@ for label, upto in (("FIRST RUN (batches 1 + 2)", 2), ("AFTER THE LIVE DROP (bat
     worst = sorted(sd.items(), key=lambda kv: (-kv[1][2] / kv[1][0], kv[0]))[:3]
     print("   top 3 store-days by waste rate:",
           [(k[0], STORES.get(k[0], {}).get("name", "Unknown store"), str(k[1]), rnd(100 * v[2] / v[0])) for k, v in worst])
+
+# Waste alert job task (03_Waste_Alert.sql) ---------------------------------------------------
+# The task flags store-days of gold_waste_by_store_day with waste_rate_pct > threshold (the MV's value, rounded to
+# 1 decimal), and sets the task value alert_count. The If/else task runs the dashboard refresh when alert_count > 0.
+ALERT = os.path.join(SESSION, "03_Waste_Alert.sql")
+JOB_SPEC = os.path.join(SESSION, "Instructor", "inventory_job.yaml")
+DASHBOARD = os.path.join(SESSION, "04_Waste_Dashboard.lvdash.json")
+THRESHOLD, FALSE_BRANCH_THRESHOLD = 7.0, 8.0
+alert_text = open(ALERT, encoding="utf-8").read()
+check('dbutils.widgets.text("threshold", "7.0",' in alert_text, "03_Waste_Alert.sql: threshold box defaults to 7.0")
+check(alert_text.count("waste_rate_pct > CAST(:threshold AS DOUBLE)") == 4,
+      "03_Waste_Alert.sql: the same threshold rule in the display, the INSERT, the task value and the raise_error example")
+check('dbutils.jobs.taskValues.set(key="alert_count"' in alert_text, "03_Waste_Alert.sql: sets the task value alert_count")
+ddl_03 = re.search(r"CREATE TABLE IF NOT EXISTS waste_alerts \(.*?;\n", alert_text, re.S)
+ddl_01 = re.search(r"CREATE TABLE IF NOT EXISTS session4_practice\.waste_alerts \(.*?;\n", open(SETUP, encoding="utf-8").read(), re.S)
+check(bool(ddl_03 and ddl_01) and ddl_01.group(0).replace("session4_practice.waste_alerts", "waste_alerts") == ddl_03.group(0),
+      "waste_alerts: notebook 01 Part A pre-creates it with exactly the CREATE TABLE IF NOT EXISTS of 03_Waste_Alert.sql")
+
+
+def store_day_rates(upto):
+    sd = agg(list(simulate(upto)["current"].values()), lambda r: (r["franchiseID"], r["report_date"]))
+    return {k: (b, w) for k, (b, so, w) in sd.items()}
+
+
+def alerts(upto, threshold):
+    rows = [(k, rnd(100 * w / b)) for k, (b, w) in store_day_rates(upto).items() if rnd(100 * w / b) > threshold]
+    return sorted(rows, key=lambda x: (-x[1], x[0]))
+
+
+def fmt_alerts(rows):
+    return [(k[0], STORES.get(k[0], {}).get("name", "Unknown store"), str(k[1]), rate) for k, rate in rows]
+
+
+EXPECTED_ALERTS = {
+    2: [(3000001, "Tokyo Treats", "2026-11-24", 7.6), (3000002, "Golden Crumbs", "2026-11-24", 7.1)],
+    3: [(3000033, "Chiba Chews", "2026-11-26", 7.7), (3000002, "Golden Crumbs", "2026-11-24", 7.1)],
+}
+print(f"\n=== WASTE ALERT TASK (threshold {THRESHOLD}: waste_rate_pct > {THRESHOLD}) ===")
+for upto, label in ((2, "first run (batches 1 + 2)"), (3, "after batch 3")):
+    got = fmt_alerts(alerts(upto, THRESHOLD))
+    print(f"{label}: alert_count={len(got)} -> {got}")
+    check(got == EXPECTED_ALERTS[upto], f"waste alerts {label}: {len(got)} rows, as in 03_Waste_Alert.sql")
+    check(len(got) > 0, f"{label}: alert_count > 0, so check_alerts takes the true branch (refresh_dashboard runs)")
+    none = alerts(upto, FALSE_BRANCH_THRESHOLD)
+    check(not none, f"{label}: threshold {FALSE_BRANCH_THRESHOLD:g} gives alert_count 0, so the false branch runs")
+    # Rounding guard: Spark's ROUND(double, 1) and this script could differ only on an exact .x5 tie at the edge.
+    for t in (THRESHOLD, FALSE_BRANCH_THRESHOLD):
+        ties = [k for k, (b, w) in store_day_rates(upto).items() if 2000 * w % b == 0 and 2000 * w // b in (20 * t - 1, 20 * t + 1)]
+        check(not ties, f"{label}: no store-day has an exact rounding tie next to threshold {t:g}")
+    top = alerts(upto, 0)[:6]
+    print("   next store-days below the line:", [x for x in fmt_alerts(top) if x[3] <= THRESHOLD][:3])
+check("Tokyo Treats 24 Nov **7.6 %** · Golden Crumbs 24 Nov **7.1 %**" in alert_text
+      and "Chiba Chews 26 Nov **7.7 %** · Golden Crumbs 24 Nov **7.1 %**" in alert_text,
+      "03_Waste_Alert.sql states the expected alert rows for both stages")
+
+
+def job_tasks(path):
+    """Tiny reader for the task list of Instructor/inventory_job.yaml (standard library only, no YAML module)."""
+    tasks, cur, section = [], None, None
+    for raw in open(path, encoding="utf-8").read().splitlines():
+        line = raw.split(" #")[0].rstrip()
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        ind, text = len(line) - len(line.lstrip()), line.strip()
+        if ind == 8 and text.startswith("- task_key:"):
+            cur = {"key": text.split(":", 1)[1].strip(), "depends_on": [], "type": None, "fields": {}}
+            tasks.append(cur)
+            continue
+        if cur is None:
+            continue
+        if ind == 8:
+            cur = None
+            continue
+        if ind == 10:
+            section = text.rstrip(":")
+            if text.endswith(":") and section.endswith("_task"):
+                cur["type"] = section
+        elif section == "depends_on" and text.startswith("- task_key:"):
+            cur["depends_on"].append({"task_key": text.split(":", 1)[1].strip()})
+        elif section == "depends_on" and text.startswith("outcome:"):
+            cur["depends_on"][-1]["outcome"] = text.split(":", 1)[1].strip().strip("'\"")
+        elif ":" in text:
+            k, v = text.split(":", 1)
+            cur["fields"][k.strip()] = v.strip().strip("'\"")
+    return tasks
+
+
+tasks = job_tasks(JOB_SPEC)
+by_key = {t["key"]: t for t in tasks}
+print("job spec tasks:", [(t["key"], t["type"], t["depends_on"]) for t in tasks])
+check([t["key"] for t in tasks] == ["run_pipeline", "waste_alert", "check_alerts", "refresh_dashboard"],
+      "job spec: four tasks run_pipeline → waste_alert → check_alerts → refresh_dashboard")
+check([t["type"] for t in tasks] == ["pipeline_task", "notebook_task", "condition_task", "dashboard_task"],
+      "job spec: task types pipeline, notebook, condition, dashboard")
+check(all(d["task_key"] in by_key and list(by_key).index(d["task_key"]) < list(by_key).index(t["key"])
+          for t in tasks for d in t["depends_on"]), "job spec: every depends_on names an earlier task")
+check([t["depends_on"] for t in tasks] == [[], [{"task_key": "run_pipeline"}], [{"task_key": "waste_alert"}],
+                                           [{"task_key": "check_alerts", "outcome": "true"}]],
+      "job spec: depends_on chain, refresh_dashboard only on the 'true' outcome of check_alerts")
+check(all("outcome" not in d or by_key[d["task_key"]]["type"] == "condition_task" for t in tasks for d in t["depends_on"]),
+      "job spec: outcome is used only on a dependency on a condition task")
+cond = by_key.get("check_alerts", {"fields": {}})["fields"]
+check(cond.get("left") == "{{tasks.waste_alert.values.alert_count}}" and cond.get("op") == "GREATER_THAN"
+      and cond.get("right") == "0", "job spec: check_alerts is {{tasks.waste_alert.values.alert_count}} GREATER_THAN 0")
+check(by_key.get("waste_alert", {"fields": {}})["fields"].get("threshold") == "7.0"
+      and by_key["waste_alert"]["fields"].get("notebook_path") == "../03_Waste_Alert.sql",
+      "job spec: waste_alert runs ../03_Waste_Alert.sql with the task parameter threshold = 7.0")
+check({"dashboard_id", "warehouse_id"} <= set(by_key.get("refresh_dashboard", {"fields": {}})["fields"]),
+      "job spec: refresh_dashboard has dashboard_id and warehouse_id")
+
+dash = json.load(open(DASHBOARD, encoding="utf-8"))
+check(True, "04_Waste_Dashboard.lvdash.json parses as JSON")
+names = {d["name"] for d in dash["datasets"]}
+sql = {d["name"]: "".join(d["queryLines"]) for d in dash["datasets"]}
+check(all(l.endswith((" ", "\n")) for d in dash["datasets"] for l in d["queryLines"]), "dashboard: every queryLines entry ends in a space or newline")
+check(all(re.search(r"\bsession4_practice\.(gold_waste_by_store_day|gold_waste_by_product|waste_alerts)\b", q) for q in sql.values())
+      and not any(re.search(r"\b\w+\.session4_practice\.", q) for q in sql.values()),
+      "dashboard: datasets read session4_practice.* with no hardcoded catalog")
+widgets = [l["widget"] for p in dash["pages"] for l in p["layout"]]
+ok = True
+for w in widgets:
+    for q in w.get("queries", []):
+        ok &= q["query"]["datasetName"] in names
+        fields = {f["name"] for f in q["query"]["fields"]}
+        enc = w["spec"]["encodings"]
+        used = [c["fieldName"] for c in enc.get("columns", [])] + [v["fieldName"] for k, v in enc.items() if isinstance(v, dict) and "fieldName" in v]
+        ok &= set(used) <= fields
+check(ok, "dashboard: every widget uses a known dataset and every encoding fieldName is a query field")
+check(len([w for w in widgets if "spec" in w]) <= 4 and all(p.get("layoutVersion") == "GRID_V1" and p.get("pageType") for p in dash["pages"])
+      and len(dash["pages"]) == 1, "dashboard: one page (GRID_V1), at most 4 data widgets")
+rows_ok = True
+for p in dash["pages"]:
+    for y in {l["position"]["y"] for l in p["layout"]}:
+        rows_ok &= sum(l["position"]["width"] for l in p["layout"] if l["position"]["y"] == y) == 12
+check(rows_ok, "dashboard: every layout row is 12 columns wide")
+
+for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Homework.sql", "03_Waste_Alert.sql",
+          "Instructor/00_Lesson_Walkthrough.sql", "Instructor/inventory_job.yaml"]:
+    text = open(os.path.join(SESSION, f), encoding="utf-8").read()
+    check(not re.search(r"\$\{(threshold|alert_count|catalog)\}|\$threshold\b", text), f"{f}: no $param / ${{param}} syntax for the job parameters")
 
 # Homework ------------------------------------------------------------------------------------
 print("\n=== HOMEWORK (all 3 batches) ===")
