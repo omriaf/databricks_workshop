@@ -34,7 +34,7 @@
 -- MAGIC %md
 -- MAGIC ## Before the session — presenter checklist (15 min)
 -- MAGIC
--- MAGIC 1. **Rehearse on 14 December in a fresh Free Edition account** (the attendee signup path, not only your own account). Confirm the UI labels used below: *+ New → ETL pipeline*, *Start with an empty file*, *Settings → Configuration*, *Dry run*, *Run pipeline → Full refresh all*, the *Data quality* tab, *Jobs & Pipelines → Create → Job*, *File arrival* trigger.
+-- MAGIC 1. **Rehearse on 14 December in a fresh Free Edition account** (the attendee signup path, not only your own account). Confirm the UI labels used below: *+ New → ETL pipeline*, *Start with an empty file*, *Settings → Parameters → Edit*, *Dry run*, *Run pipeline → Full refresh all*, the *Data quality* tab, *Jobs & Pipelines → Create → Job*, *File arrival* trigger.
 -- MAGIC 2. **Free Edition allows one active pipeline per type.** Your live workspace has *no* pipeline before the session; you build it live in Step 4. For a fallback, keep a second Free Edition account in another browser profile with the same pipeline already run on all three batches.
 -- MAGIC 3. In the live workspace: run Part A of notebook 01 (schema and volume) only. Do **not** upload the files yet.
 -- MAGIC 4. Have `inventory_batch_1.csv`, `inventory_batch_2.csv` and `inventory_batch_3.csv` in a local folder, ready to drag.
@@ -106,7 +106,7 @@
 -- MAGIC
 -- MAGIC **What we do**
 -- MAGIC 1. **+ New → ETL pipeline**. Name `session4_inventory`, catalog and schema from **Your paths** (`workspace`, `session4_practice`), empty SQL file.
--- MAGIC 2. Paste the pipeline file. **Settings → Configuration**: `source_path` = the value from **Your paths** (`/Volumes/workspace/session4_practice/raw_files/`).
+-- MAGIC 2. Paste the pipeline file. **Settings → Parameters → Edit**: `source_path` = the value from **Your paths** (`/Volumes/workspace/session4_practice/raw_files/`). Parameters, not Configuration: the file reads it as `:source_path` (the old dollar-sign Configuration syntax showed a deprecation warning).
 -- MAGIC 3. **Dry run**: the graph appears, no data written. Then **Run pipeline** *immediately*, and explain the code while serverless starts (it can take a few minutes).
 -- MAGIC
 -- MAGIC **What we say, while it starts** (scroll through the file top to bottom)

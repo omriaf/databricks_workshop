@@ -12,6 +12,7 @@ Exits non-zero if any check fails.
 import csv
 import datetime as dt
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -76,6 +77,25 @@ for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Hom
     text = open(os.path.join(SESSION, f), encoding="utf-8").read()
     check("github.com/omriaf" not in text and "raw.githubusercontent" not in text,
           f"{f} has no branch-bound GitHub links")
+# Dollar-sign SQL parameters ($param / ${param}) are deprecated: use :param / IDENTIFIER(:param).
+# The only allowed ${...} is the bundle variable ${var.catalog} in code-first-job/job_definition.yaml (DABs, not SQL).
+DOLLAR = re.compile(r"\$\{?[A-Za-z_]")
+dollar_hits = []
+for root, _, names in os.walk(SESSION):
+    for n in names:
+        if not n.endswith((".sql", ".py", ".md", ".yaml", ".yml")):
+            continue
+        p = os.path.join(root, n)
+        if os.path.abspath(p) == os.path.abspath(__file__):
+            continue  # this checker spells the pattern out
+        for i, line in enumerate(open(p, encoding="utf-8"), 1):
+            for m in DOLLAR.finditer(line):
+                if n.endswith((".yaml", ".yml")) and line.startswith("${var.", m.start()):
+                    continue
+                dollar_hits.append(f"{os.path.relpath(p, SESSION)}:{i}")
+check(not dollar_hits, f"no dollar-sign SQL parameters left ({dollar_hits or 'none'})")
+pipeline_sql = open(os.path.join(SESSION, "pipeline", "inventory_pipeline.sql"), encoding="utf-8").read()
+check("read_files(:source_path," in pipeline_sql, "pipeline reads the volume with the :source_path parameter marker")
 
 # 3 · parse + dirty cases -------------------------------------------------------------------
 batches = {}

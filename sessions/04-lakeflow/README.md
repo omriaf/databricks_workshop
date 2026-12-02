@@ -65,7 +65,7 @@ raw_files volume ─▶ bronze_inventory ─▶ silver_inventory ─┬─▶ in
 | Step | What you do |
 |---|---|
 | 1 · Ingest | Upload two CSV files to a Unity Catalog volume; the pipeline's **Auto Loader** ingests them |
-| 2 · Build | **+ New → ETL pipeline**, paste the SQL file, set the source path, **Dry run**, **Run pipeline** |
+| 2 · Build | **+ New → ETL pipeline**, paste the SQL file, add the `source_path` parameter, **Dry run**, **Run pipeline** |
 | 3 · Trust | The pipeline graph, the **Data quality** tab, and what silver left out |
 | 4 · Correct | A store re-sends yesterday's report: SCD Type 1 shows the fix, SCD Type 2 keeps the history |
 | 5 · Schedule | A **Lakeflow Job** with a file-arrival trigger and a failure email; then the live drop of batch 3 |
