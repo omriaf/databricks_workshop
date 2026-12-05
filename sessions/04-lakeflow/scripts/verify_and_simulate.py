@@ -81,7 +81,7 @@ find_03 = shared_block(magic_lines(os.path.join(SESSION, "03_Waste_Alert.sql")),
 check(find_02 == find_03, "find-catalog cell is identical in notebook 02 and 03_Waste_Alert.sql")
 for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Homework.sql", "03_Waste_Alert.sql",
           "04_lakeflow_waste_dashboard.lvdash.json", "pipeline/inventory_pipeline.sql", "Instructor/00_Lesson_Walkthrough.sql",
-          "Instructor/homework_SOLUTION.sql", "Instructor/inventory_job.yaml"]:
+          "Instructor/homework_SOLUTION.sql", "Instructor/inventory_job.yaml", "Instructor/slides_outline.md"]:
     text = open(os.path.join(SESSION, f), encoding="utf-8").read()
     check("github.com/omriaf" not in text and "raw.githubusercontent" not in text,
           f"{f} has no branch-bound GitHub links")
@@ -102,6 +102,37 @@ for root, _, names in os.walk(SESSION):
                     continue
                 dollar_hits.append(f"{os.path.relpath(p, SESSION)}:{i}")
 check(not dollar_hits, f"no dollar-sign SQL parameters left ({dollar_hits or 'none'})")
+# 2a · lesson timing: the walkthrough's overview table and step headers run 0 → 45 min without gaps ------------
+WALK = magic_lines(os.path.join(SESSION, "Instructor", "00_Lesson_Walkthrough.sql"))
+table = [(int(m[1]), int(m[2]), int(m[3])) for m in (re.match(r"\| (\d+)-(\d+) \| (\d+) ·", l) for l in WALK) if m]
+heads = [(int(m[3]), int(m[4]), int(m[1])) for m in (re.match(r"## Step (\d+) · (.*) \((\d+)-(\d+) min\)$", l) for l in WALK) if m]
+
+
+def contiguous(spans):
+    return bool(spans) and spans[0][0] == 0 and spans[-1][1] == 45 and all(a[1] == b[0] for a, b in zip(spans, spans[1:])) \
+        and all(a < b for a, b, _ in spans) and [n for _, _, n in spans] == list(range(1, len(spans) + 1))
+
+
+check(contiguous(table), f"walkthrough timing table: steps 1-{len(table)} contiguous from 0 to 45 min {[(a, b) for a, b, _ in table]}")
+check(contiguous(heads), f"walkthrough step headers: contiguous from 0 to 45 min {[(a, b) for a, b, _ in heads]}")
+check(table == heads, "walkthrough timing table and step headers agree")
+# "(... about N min ...)" sub-timings on the bold sub-headings inside a step add up to the step's length
+sub_ok, step = True, None
+sums = defaultdict(float)
+for l in WALK:
+    m = re.match(r"## Step (\d+) · .* \((\d+)-(\d+) min\)$", l)
+    if m:
+        step = (int(m[1]), int(m[3]) - int(m[2]))
+    elif l.startswith("## "):
+        step = None
+    elif step and l.startswith("**"):
+        t = re.search(r"\(.*?about (\d+(?:\.\d+)?) min", l)
+        if t:
+            sums[step] += float(t[1])
+for (n, length), total in sorted(sums.items()):
+    sub_ok &= abs(total - length) < 1e-9
+    print(f"      Step {n}: sub-timings {total:g} of {length} min")
+check(sub_ok, "walkthrough sub-timings ('about N min') add up to each step's length")
 # 2b · names: only Session 4's own objects, in the shared bronze / silver / gold schemas -------------------
 # Session 2/3 own these tables in the same schemas. Nothing in this folder may create, replace, write or drop them.
 PROTECTED = re.compile(r"\b(bronze\.transactions|silver\.transactions|gold\.sales\w*|gold\.store_details|gold\.customer_\w+)\b", re.I)
