@@ -168,7 +168,7 @@ def code_text(path):
                 py_cell = False
             elif line.startswith("-- MAGIC"):
                 body = line[len("-- MAGIC"):].strip()
-                py_cell = py_cell or body == "%python"
+                py_cell = py_cell or body == "%python"  # a %skip line before %python keeps the cell code: it can be un-skipped
                 if py_cell and body and not body.startswith(("#", "%")):
                     out.append(body)
             elif line and not line.startswith("--"):
@@ -239,6 +239,26 @@ _calls = [n for n in ast.walk(_tree) if isinstance(n, ast.Call) and getattr(n.fu
 _names = [ast.literal_eval(c.args[0]) if c.args and isinstance(c.args[0], ast.List) else None for c in _calls]
 check(len(_wf) == 1 and _guard_first and _calls and all(isinstance(n, list) and set(n) <= set(FILES) for n in _names),
       f"catch-up cell: the only unresolved file write is limited to the 3 batch files ({_names})")
+# %skip: Run all passes over the catch-up and live-drop cells of notebook 01, so neither writes files behind the
+# attendee's back. %skip must be the first line of the cell, then %python (skip_cells() raises otherwise). The markdown
+# before each one tells the attendee how to un-skip it. Skipped cells stay in the guard's source above.
+skips = {}
+for p in session_files((".sql",)):
+    try:
+        found = guard.skip_cells(p)
+    except ValueError as e:
+        found = [("misplaced", str(e))]
+    if found:
+        skips[os.path.relpath(p, SESSION)] = found
+_setup_cells = open(SETUP, encoding="utf-8").read().split("-- COMMAND ----------")
+_skipped_heads = [_setup_cells[i].strip().splitlines()[2] if i != "misplaced" else None for i, _ in skips.get("01_Setup_and_Catch_Up.sql", [])]
+check(set(skips) == {"01_Setup_and_Catch_Up.sql"}
+      and [lang for _, lang in skips["01_Setup_and_Catch_Up.sql"]] == ["%python", "%python"]
+      and [h.split("·")[0].strip() for h in _skipped_heads] == ["-- MAGIC # CATCH-UP", "-- MAGIC # LIVE DROP"],
+      f"%skip (first line, then %python) only on the catch-up and live-drop cells of notebook 01: {skips or 'none'}")
+_unskip_ok = [("delete" in _setup_cells[i - 1] and "`%skip`" in _setup_cells[i - 1] and "**Run**" in _setup_cells[i - 1])
+              for i, _ in skips.get("01_Setup_and_Catch_Up.sql", []) if i != "misplaced"]
+check(len(_unskip_ok) == 2 and all(_unskip_ok), "the markdown before each %skip cell says: delete `%skip`, then click **Run**")
 py_bad, py_writes = [], 0
 for p in session_files((".sql", ".py")):
     rel = os.path.relpath(p, SESSION)

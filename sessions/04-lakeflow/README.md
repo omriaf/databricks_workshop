@@ -30,7 +30,7 @@ That is all. In the session, notebook 01 creates the volume `/Volumes/workspace/
 | Dashboard (optional) | [`04_lakeflow_waste_dashboard.lvdash.json`](04_lakeflow_waste_dashboard.lvdash.json) | open → **Download raw file** → import |
 | Pipeline (copy, no download) | [`pipeline/inventory_pipeline.sql`](pipeline/inventory_pipeline.sql) | open → **Copy raw file** in the session |
 
-**Could not download the files?** No problem. Notebook 01 has a **catch-up cell**: one click writes the same files into your volume.
+**Could not download the files?** No problem. Notebook 01 has a **catch-up cell** that writes the same files into your volume: delete its first line, `%skip`, then click **Run** on that cell. The `%skip` line keeps **Run all** from writing files behind your back; if you uploaded the files yourself, leave it in place.
 
 If your catalog isn't `workspace` (check **Catalog** in the left sidebar), change the `catalog` box at the top of notebook 01 and copy the paths it prints. Notebooks 02 and 03 find your catalog by themselves. Nothing else needs editing, except one step if you import the optional dashboard:
 
@@ -40,7 +40,7 @@ If your catalog isn't `workspace` (check **Catalog** in the left sidebar), chang
 
 | File | Use it for |
 |---|---|
-| [01 — Setup and catch-up](01_Setup_and_Catch_Up.sql) | Make sure the schemas `bronze` / `silver` / `gold` exist, create the volume `bronze.lakeflow_raw`, upload the files (or run the one-click catch-up cell), build and run the pipeline, and the live drop. |
+| [01 — Setup and catch-up](01_Setup_and_Catch_Up.sql) | Make sure the schemas `bronze` / `silver` / `gold` exist, create the volume `bronze.lakeflow_raw`, upload the files (or use the catch-up cell), build and run the pipeline, and the live drop. |
 | [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) | Follow the rows from bronze to gold, read the data quality numbers, see a corrected report in SCD Type 1 and Type 2, build the job (pipeline → waste alert → If/else → dashboard refresh), and the homework. Every query shows its expected result. |
 | [03 — Waste alert](03_Waste_Alert.sql) | The job's second task: flags store-days whose waste rate is above a threshold (task parameter `threshold`, default 7.0 %), adds them to `gold.waste_alerts`, and passes `alert_count` to the If/else task. |
 | [04 — Waste dashboard](04_lakeflow_waste_dashboard.lvdash.json) | Optional. A one-page dashboard (top store-days, waste by product, the latest alerts) that the job refreshes when there are alerts. Import it, choose your warehouse, publish it. It reads `gold.waste_by_store_day`, `gold.waste_by_product` and `gold.waste_alerts` in your default catalog. |

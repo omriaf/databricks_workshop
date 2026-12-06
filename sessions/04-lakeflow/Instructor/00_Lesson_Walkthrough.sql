@@ -117,7 +117,7 @@
 -- MAGIC **What we say** (flash slide F1, the medallion, while files upload)
 -- MAGIC - The files now sit in a Unity Catalog volume, governed like a table. The pipeline's Auto Loader ingests them in the next step.
 -- MAGIC - Catalog not `workspace`? Change the `catalog` box once; the **Your paths** cell prints every value to paste.
--- MAGIC - No files, or the download did not work? Run the **catch-up cell**: one click writes the same two files. (Free Edition outbound internet is restricted to trusted domains, and GitHub access might not be available from the workspace, so the cell builds the files itself.)
+-- MAGIC - No files, or the download did not work? Use the **catch-up cell**: delete its first line, `%skip`, then click **Run** on that cell; it writes the same two files. The `%skip` keeps **Run all** from writing them behind anyone's back: someone who uploaded a renamed copy (`inventory_batch_1 (1).csv`) would otherwise get every report twice. Same for the live-drop cell in Part D, so a **Run all** never drops batch 3 before the pipeline exists. (Free Edition outbound internet is restricted to trusted domains, and GitHub access might not be available from the workspace, so the cell builds the files itself.)
 -- MAGIC - Keep batch 3. It is the live drop at the end.
 
 -- COMMAND ----------

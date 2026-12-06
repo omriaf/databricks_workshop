@@ -11,7 +11,7 @@
 -- MAGIC | Part | What you do | Time |
 -- MAGIC | --- | --- | --- |
 -- MAGIC | A | Make sure the schemas `bronze`, `silver` and `gold` exist; create the volume `bronze.lakeflow_raw` and the empty alert table `gold.waste_alerts` | 1 min |
--- MAGIC | B | Upload `inventory_batch_1.csv` and `inventory_batch_2.csv` to the volume (or run the catch-up cell) | 2 min |
+-- MAGIC | B | Upload `inventory_batch_1.csv` and `inventory_batch_2.csv` to the volume (or use the catch-up cell) | 2 min |
 -- MAGIC | C | Build and run the pipeline from `inventory_pipeline.sql` | 10 min |
 -- MAGIC | D | The live drop: add `inventory_batch_3.csv`; the job (notebook 02, Part 4) runs the pipeline again | 3 min |
 -- MAGIC
@@ -97,12 +97,19 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC
 -- MAGIC Put only these CSV files in this volume. The pipeline reads **every** file in it.
 -- MAGIC
--- MAGIC ### Catch-up: no files? Run the next cell
--- MAGIC Missed the upload, or could not download the files? Run the next cell once. It writes the same two files into your volume (the same bytes as the files on GitHub).
+-- MAGIC ### Catch-up: no files? Use the next cell
+-- MAGIC Missed the upload, or could not download the files? Use the next cell once. It writes the same two files into your volume (the same bytes as the files on GitHub).
+-- MAGIC
+-- MAGIC 1. In the next cell, **delete the first line, `%skip`**. The cell now starts with `%python`.
+-- MAGIC 2. Click **Run** on that cell (the ▶ at its top right, or Shift+Enter).
+-- MAGIC
 -- MAGIC You do not need to read the code. It never overwrites a file that is already there.
+-- MAGIC
+-- MAGIC **Why the `%skip`?** It makes **Run all** pass over this cell, so it never writes files behind your back. **Already uploaded the files?** Leave the cell as it is. If the browser renamed your upload (for example `inventory_batch_1 (1).csv`), this cell would add a second copy and the pipeline would read every report twice.
 
 -- COMMAND ----------
 
+-- MAGIC %skip
 -- MAGIC %python
 -- MAGIC # CATCH-UP · writes inventory_batch_1.csv and inventory_batch_2.csv into your volume. One click, safe to re-run.
 -- MAGIC import os
@@ -246,7 +253,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC - *Found the unbound parameter: source_path*: the parameter in step 5 is missing, or was added under **Configuration** instead of **Parameters**.
 -- MAGIC - *Path does not exist*: the `source_path` value in step 5 has a typo. Copy it again from **Your paths**.
 -- MAGIC - *Schema or catalog not found*: run Part A of this notebook first, and compare step 2 with **Your paths**.
--- MAGIC - *No files found*: run the catch-up cell in Part B.
+-- MAGIC - *No files found*: upload the files, or use the catch-up cell in Part B (delete its first line `%skip`, then click **Run**).
 -- MAGIC - *Table already exists* or *already managed by another pipeline*: a table with one of the 7 pipeline names (`bronze.inventory`, `silver.inventory`, `silver.inventory_current`, `silver.inventory_history`, `gold.waste_by_*`) is already there, for example from an earlier pipeline. Ask the presenter. Never drop a schema to fix it: `bronze`, `silver` and `gold` also hold Session 2's tables.
 
 -- COMMAND ----------
@@ -256,19 +263,23 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC
 -- MAGIC `inventory_batch_3.csv` has one new day of reports, plus three corrections for earlier days.
 -- MAGIC
--- MAGIC 1. Upload `inventory_batch_3.csv` to the same volume (**+ New → Add or upload data → Upload files to a volume**), **or** run the next cell.
+-- MAGIC 1. Upload `inventory_batch_3.csv` to the same volume (**+ New → Add or upload data → Upload files to a volume**), **or** use the next cell: **delete its first line, `%skip`**, then click **Run** on that cell. Do this only after your pipeline (Part C) has run once: the point is to watch the new file arrive.
 -- MAGIC 2. **The job runs it.** If you built the job in notebook 02, Part 4, with the **file-arrival** trigger, wait: it starts by itself within a few minutes. No trigger, or the trigger is paused? Open the job and click **Run now**. The job runs the pipeline, then the alert, the If/else and the dashboard refresh.
 -- MAGIC    - Only if you did **not** build the job: go back to the pipeline and click **Run pipeline** instead.
 -- MAGIC    - Do not do both. A pipeline runs one update at a time, so a **Run pipeline** click while the job is running does not give you a second, parallel update: it can make the job's pipeline task or your click fail. And an update you start by hand does not run the job's alert tasks.
 -- MAGIC 3. Look at the pipeline graph (in the job run, click the pipeline task, or open the pipeline): `bronze.inventory` reads **only the new file** (291 rows), not all three. That is what a streaming table does.
 -- MAGIC
--- MAGIC If the next cell says *run the catch-up cell first*, run the catch-up cell in Part B, then run the next cell again. The catch-up cell skips files that are already there.
+-- MAGIC The next cell starts with `%skip`, so **Run all** never drops batch 3 before your pipeline exists.
+-- MAGIC
+-- MAGIC If the next cell says *run the catch-up cell first*: you used the catch-up cell in Part B earlier, but the notebook has restarted since. Click **Run** on the catch-up cell again (it skips files that are already there), then run the next cell again. Uploaded batches 1 and 2 yourself? Then upload batch 3 the same way; do not use the catch-up cell.
 
 -- COMMAND ----------
 
+-- MAGIC %skip
 -- MAGIC %python
 -- MAGIC # LIVE DROP · writes inventory_batch_3.csv into your volume (uses the code from the catch-up cell).
 -- MAGIC try:
 -- MAGIC     write_files(["inventory_batch_3.csv"])
 -- MAGIC except NameError:
--- MAGIC     print("Run the catch-up cell in Part B first, then run this cell again.")
+-- MAGIC     print("Run the catch-up cell in Part B first, then run this cell again. "
+-- MAGIC           "Uploaded batches 1 and 2 yourself? Upload inventory_batch_3.csv the same way instead.")
