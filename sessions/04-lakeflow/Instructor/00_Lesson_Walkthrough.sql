@@ -4,19 +4,19 @@
 -- MAGIC
 -- MAGIC **Modernize Your Pipelines with Lakeflow & Declarative Pipelines · 15 December 2026 · 45 minutes**
 -- MAGIC
--- MAGIC This notebook drives the lesson. Keep it open in one tab, and the pipeline editor and the three attendee notebooks (`01_Setup_and_Catch_Up`, `02_Explore_Schedule_and_Homework`, `03_Waste_Alert`) in other tabs.
--- MAGIC Each step has **What we do** (clicks), **What we say** (the message) and **Jump to**.
+-- MAGIC This notebook drives the lesson. Keep it open in one tab, and **Catalog**, the pipeline editor, a **SQL editor** tab and *Jobs & Pipelines* in other tabs. The live path is **UI only** and follows the README checklist (steps 1-11) with the fixed values of its *Values you will need* table: no helper notebook is run. `03_Waste_Alert` is imported because it is a job task. Notebooks `01_Setup_and_Catch_Up` and `02_Explore_Schedule_and_Homework` are **optional helpers** (catch-up, explore and verify, homework); attendees may use them, the presentation does not.
+-- MAGIC Each step has **What we do** (clicks), **What we say** (the message) and **Jump to**. The checks use the pipeline graph, the **Data quality** tab and four copy-paste queries for the SQL editor (fully qualified, catalog `workspace`).
 -- MAGIC
 -- MAGIC | Min | Step | Live asset | Jump to |
 -- MAGIC | --- | --- | --- | --- |
 -- MAGIC | 0-5 | 1 · Slides: why pipelines, the inventory story, the medallion, Poll 1 | slides 1-5 | [slides_outline.md](slides_outline.md) |
 -- MAGIC | 5-10 | 2 · Slides: the Lakeflow map, the declarative idea, streaming table vs materialized view, the takeaway | slides 6-10 | [slides_outline.md](slides_outline.md) |
--- MAGIC | 10-15 | 3 · Hands-on: schema, volume, upload batches 1 and 2 to the volume | notebook 01, Parts A-B | [01_Setup_and_Catch_Up](../01_Setup_and_Catch_Up) |
--- MAGIC | 15-25 | 4 · Hands-on: build and run the ONE pipeline; walk the code while it starts | Lakeflow Pipelines Editor | notebook 01, Part C |
--- MAGIC | 25-31 | 5 · See "trusted": graph, Data quality tab, what silver dropped | pipeline + notebook 02 | [02_Explore_Schedule_and_Homework](../02_Explore_Schedule_and_Homework), Parts 1-2 |
--- MAGIC | 31-34 | 6 · A corrected report: SCD Type 1 vs Type 2 (Tokyo Treats only) | notebook 02 | Part 3 (3a-3b) |
--- MAGIC | 34-41 | 7 · Production-ready: a 4-task job (pipeline → waste alert → If/else → dashboard), file-arrival trigger, then the live drop; the false branch in words | Jobs & Pipelines | notebook 02 Part 4, [03_Waste_Alert](../03_Waste_Alert), notebook 01 Part D |
--- MAGIC | 41-45 | 8 · Wrap-up, homework, Q&A | notebook 02 | Part 5 |
+-- MAGIC | 10-15 | 3 · Hands-on: check the schemas, create the volume, upload batches 1 and 2 (UI) | Catalog | README checklist steps 1-3 |
+-- MAGIC | 15-25 | 4 · Hands-on: build and run the ONE pipeline; walk the code while it starts | Lakeflow Pipelines Editor | README checklist steps 4-7 |
+-- MAGIC | 25-31 | 5 · See "trusted": graph, Data quality tab (silver row rules, gold business rules), what silver dropped | pipeline graph + SQL editor | README checklist step 8 · queries Q1-Q2 |
+-- MAGIC | 31-34 | 6 · A corrected report: SCD Type 1 vs Type 2 (Tokyo Treats only) | SQL editor | query Q3 |
+-- MAGIC | 34-41 | 7 · Production-ready: a 4-task job (pipeline → waste alert → If/else → dashboard), file-arrival trigger, then the live drop; the false branch in words | Jobs & Pipelines | README checklist steps 9-11, [03_Waste_Alert](../03_Waste_Alert), query Q4 |
+-- MAGIC | 41-45 | 8 · Wrap-up, homework, Q&A | README | Additional practice (optional notebook 02, Part 5) |
 -- MAGIC
 -- MAGIC **Timing:** 10 minutes of slides (Steps 1-2, 0-10; outline in [slides_outline.md](slides_outline.md)), 31 minutes hands-on (Steps 3-7), 4 minutes wrap-up. Slides grew from 6 to 10 minutes for a beginner audience. The 4 minutes came from Step 6 (5 → 3: only the Tokyo Treats correction, current vs history; the rest of Part 3 is self-study) and Step 7 (9 → 7: the false branch is shown in words or a screenshot, not a second live run). Steps 3, 4, 5 and 8 keep their time. `scripts/verify_and_simulate.py` checks that the steps run 0 to 45 without gaps.
 -- MAGIC
@@ -26,7 +26,7 @@
 -- MAGIC **What we build** (in the shared medallion schemas `workspace.bronze` / `.silver` / `.gold`, next to Session 2's tables, which we never change; every table comment starts with *Added in Session 4*)
 -- MAGIC
 -- MAGIC ```
--- MAGIC  bronze.lakeflow_raw ─▶ bronze.inventory (ST) ─▶ silver.inventory (ST + 6 expectations) ─┬─▶ silver.inventory_current (ST · AUTO CDC · SCD1) ─┬─▶ gold.waste_by_store_day (MV)
+-- MAGIC  bronze.lakeflow_raw ─▶ bronze.inventory (ST) ─▶ silver.inventory (ST + 6 expectations) ─┬─▶ silver.inventory_current (ST · AUTO CDC · SCD1) ─┬─▶ gold.waste_by_store_day (MV + 2 expectations)
 -- MAGIC  (volume, 3 CSV files)                                                                   │                                                    ├─▶ gold.waste_by_product   (MV)
 -- MAGIC                                                                                          └─▶ silver.inventory_history (ST · AUTO CDC · SCD2)  └─▶ gold.waste_by_supplier  (MV)
 -- MAGIC ```
@@ -38,11 +38,11 @@
 -- MAGIC
 -- MAGIC 1. **Rehearse on 14 December in a fresh Free Edition account** (the attendee signup path, not only your own account). Confirm the UI labels used below: *+ New → ETL pipeline*, *Start with an empty file*, *Settings → Parameters → Edit*, *Dry run*, *Run pipeline → Full refresh all*, the *Data quality* tab, *Jobs & Pipelines → Create → Job*, *File arrival* trigger. In the rehearsal, also run the job once with `threshold` = `8` and screenshot the false branch (`refresh_dashboard` **Excluded**) for Step 7.
 -- MAGIC 2. **Free Edition allows one active pipeline per type.** Your live workspace has *no* pipeline before the session; you build it live in Step 4. For a fallback, keep a second Free Edition account in another browser profile with the same pipeline already run on all three batches.
--- MAGIC 3. In the live workspace: run Part A of notebook 01 (schemas `bronze` / `silver` / `gold` if missing, the volume `bronze.lakeflow_raw`, the empty `gold.waste_alerts`) only. Do **not** upload the files yet.
+-- MAGIC 3. In the live workspace: confirm **Catalog → workspace** shows `bronze`, `silver` and `gold` (from Session 2). Do **not** create the volume `bronze.lakeflow_raw` and do not upload files: you do both live in Step 3. Do not run notebook 01 either: the live path needs no helper notebook.
 -- MAGIC 4. Have `inventory_batch_1.csv`, `inventory_batch_2.csv` and `inventory_batch_3.csv` in a local folder, ready to drag.
--- MAGIC 5. Open tabs: this notebook · notebook 01 · notebook 02 · notebook 03 (`03_Waste_Alert`, imported, not run) · the raw GitHub page of `pipeline/inventory_pipeline.sql` · *Jobs & Pipelines*.
--- MAGIC    - Import `04_lakeflow_waste_dashboard.lvdash.json`, choose the *Serverless Starter Warehouse*, and **Publish** it (a dashboard task can only refresh a published dashboard). Before the pipeline has run, its two gold charts show an error (the views do not exist yet) and the alert widgets show 0 (Part A of notebook 01 created the empty `gold.waste_alerts`); that is fine. Also confirm the labels *Add task → If/else condition* and *Add task → Dashboard* in the rehearsal.
--- MAGIC 6. Start serverless compute on notebook 02 so the first query is fast.
+-- MAGIC 5. Open tabs: this notebook · **Catalog** · the README (its *Values you will need* table) · notebook 03 (`03_Waste_Alert`, imported, not run) · the raw GitHub page of `pipeline/inventory_pipeline.sql` · a **SQL editor** tab with the four queries Q1-Q4 below pasted in · *Jobs & Pipelines*.
+-- MAGIC    - Import `04_lakeflow_waste_dashboard.lvdash.json`, choose the *Serverless Starter Warehouse*, and **Publish** it (a dashboard task can only refresh a published dashboard). Before the pipeline and the job have run, all its widgets show an error: the gold views do not exist yet, and `gold.waste_alerts` is created by the job's `waste_alert` task on its first run. That is fine: in the job, `waste_alert` always runs before `refresh_dashboard`. Also confirm the labels *Add task → If/else condition* and *Add task → Dashboard* in the rehearsal.
+-- MAGIC 6. Attach the SQL editor tab to the *Serverless Starter Warehouse* so the first query is fast.
 -- MAGIC 7. Light theme, zoom 125-150 %, sidebars collapsed, notifications off.
 -- MAGIC 8. Post the session folder link in the chat at the start, so attendees can download while you talk.
 -- MAGIC 9. **Rehearse again / reset, safely.** `bronze`, `silver` and `gold` are shared with Session 2's tables: **never `DROP SCHEMA`** (not even `IF EXISTS ... CASCADE` "to start clean").
@@ -94,7 +94,7 @@
 -- MAGIC
 -- MAGIC **What we say: the declarative idea (slide 8, about 1 min)**
 -- MAGIC - You write *what* each table is (a query), not *how* or *in which order* to build it. The engine reads the `FROM` clauses, draws the graph, and handles order, retries, "only new files" and quality counts.
--- MAGIC - The 72 lines of SQL in `inventory_pipeline.sql` (not counting comments and blank lines) replace the ordering, file tracking, upsert, history and quality-counting code you would otherwise write and test yourself.
+-- MAGIC - The 76 lines of SQL in `inventory_pipeline.sql` (not counting comments and blank lines) replace the ordering, file tracking, upsert, history and quality-counting code you would otherwise write and test yourself.
 -- MAGIC
 -- MAGIC **What we say: streaming table vs materialized view, in plain words (slide 9, about 1.5 min)**
 -- MAGIC - **Streaming table**: each source row processed once. Bronze keeps every source row, with CSV column types inferred; no quality filtering yet. It reads only files it has not seen yet (its checkpoint remembers); a full refresh replays all files. Bronze and silver.
@@ -107,17 +107,17 @@
 -- MAGIC %md
 -- MAGIC ## Step 3 · Hands-on: schema, volume, upload (10-15 min)
 -- MAGIC
--- MAGIC **Jump to:** [01_Setup_and_Catch_Up](../01_Setup_and_Catch_Up), Parts A and B
+-- MAGIC **Jump to:** README checklist steps 1-3 (UI only; values from *Values you will need*)
 -- MAGIC
 -- MAGIC **What we do**
--- MAGIC 1. Run the widget cell and Part A.
--- MAGIC 2. Run the **Your paths** cell. **+ New → Add or upload data → Upload files to a volume** → `workspace › bronze › lakeflow_raw` → drag `inventory_batch_1.csv` and `inventory_batch_2.csv` → **Upload**.
--- MAGIC 3. Run the "what is in the volume" cell: two files, about 50 KB each.
+-- MAGIC 1. **Catalog** → `workspace`: point at `bronze`, `silver`, `gold` from Session 2.
+-- MAGIC 2. `workspace` → `bronze` → **Create** → **Volume** → name `lakeflow_raw`, **Managed volume** → **Create**. Show its path: `/Volumes/workspace/bronze/lakeflow_raw/`.
+-- MAGIC 3. **+ New → Add or upload data → Upload files to a volume** → `workspace › bronze › lakeflow_raw` → drag `inventory_batch_1.csv` and `inventory_batch_2.csv` → **Upload**. The volume page lists two files, about 50 KB each.
 -- MAGIC
 -- MAGIC **What we say** (flash slide F1, the medallion, while files upload)
 -- MAGIC - The files now sit in a Unity Catalog volume, governed like a table. The pipeline's Auto Loader ingests them in the next step.
--- MAGIC - Catalog not `workspace`? Change the `catalog` box once; the **Your paths** cell prints every value to paste.
--- MAGIC - No files, or the download did not work? Use the **catch-up cell**: delete its first line, `%skip`, then click **Run** on that cell; it writes the same two files. The `%skip` keeps **Run all** from writing them behind anyone's back: someone who uploaded a renamed copy (`inventory_batch_1 (1).csv`) would otherwise get every report twice. Same for the live-drop cell in Part D, so a **Run all** never drops batch 3 before the pipeline exists. (Free Edition outbound internet is restricted to trusted domains, and GitHub access might not be available from the workspace, so the cell builds the files itself.)
+-- MAGIC - Every value is in the README table. Catalog not `workspace`? Replace `workspace` in those values; that is the only change.
+-- MAGIC - No files, or the download did not work? The optional notebook 01 has a **catch-up cell** (delete its first line, `%skip`, then **Run** that cell) that writes the same two files. (Free Edition outbound internet is restricted to trusted domains, and GitHub access might not be available from the workspace, so the cell builds the files itself.)
 -- MAGIC - Keep batch 3. It is the live drop at the end.
 
 -- COMMAND ----------
@@ -125,11 +125,11 @@
 -- MAGIC %md
 -- MAGIC ## Step 4 · Build and run the ONE pipeline (15-25 min)
 -- MAGIC
--- MAGIC **Jump to:** notebook 01, Part C (attendee steps). Pipeline file on GitHub: `sessions/04-lakeflow/pipeline/inventory_pipeline.sql`.
+-- MAGIC **Jump to:** README checklist steps 4-7. Pipeline file on GitHub: `sessions/04-lakeflow/pipeline/inventory_pipeline.sql`.
 -- MAGIC
 -- MAGIC **What we do**
--- MAGIC 1. **+ New → ETL pipeline**. Name `lakeflow_inventory`, catalog and schema from **Your paths** (`workspace`, `silver`), empty SQL file. The file names the schema of every table, so one pipeline writes to bronze, silver and gold.
--- MAGIC 2. Paste the pipeline file. **Settings → Parameters → Edit**: `source_path` = the value from **Your paths** (`/Volumes/workspace/bronze/lakeflow_raw/`). Parameters, not Configuration: the file reads it as `:source_path` (the old dollar-sign Configuration syntax showed a deprecation warning).
+-- MAGIC 1. **+ New → ETL pipeline**. Name `lakeflow_inventory`, default catalog `workspace`, default schema `silver`, **Start with an empty file**, **SQL**. The file names the schema of every table, so one pipeline writes to bronze, silver and gold.
+-- MAGIC 2. Paste the pipeline file. **Settings → Parameters → Edit**: key `source_path`, value `/Volumes/workspace/bronze/lakeflow_raw/` → **Save**. Parameters, not Configuration: the file reads it as `:source_path` (the old dollar-sign Configuration syntax showed a deprecation warning).
 -- MAGIC 3. **Dry run**: the graph appears, no data written. Then **Run pipeline** *immediately*, and explain the code while serverless starts (it can take a few minutes).
 -- MAGIC
 -- MAGIC **What we say, while it starts** (scroll through the file top to bottom)
@@ -138,7 +138,7 @@
 -- MAGIC - **DROP ROW is not a quarantine**: dropped rows are not stored anywhere else. Bronze still has them.
 -- MAGIC - **AUTO CDC**: `KEYS` = which report this is (store + day + product). `SEQUENCE BY submitted_at` = which version is newest, even if files arrive out of order. `APPLY AS DELETE WHEN` = a void removes the report.
 -- MAGIC - The same flow twice: **SCD Type 1** keeps only the latest; **SCD Type 2** keeps every version with `__START_AT` / `__END_AT`.
--- MAGIC - **Gold**: three materialized views that read the *current* table, so corrections flow through.
+-- MAGIC - **Gold**: three materialized views that read the *current* table, so corrections flow through. `gold.waste_by_store_day` has two **business rules** on the aggregate, both warn: `complete_store_day` (`products_reported = 6`: every store-day reports all 6 products) and `plausible_waste_rate` (`BETWEEN 0 AND 15`). Silver checks single rows; gold checks what only the total can show.
 -- MAGIC - We never wrote the order of the steps. The engine read the `FROM` clauses and drew the graph.
 -- MAGIC
 -- MAGIC **Poll (quiz):** *"A report has no product name. Warn, drop, or fail the pipeline?"* Answer: drop. Without a product it cannot be a key. Follow-up: *"Sold + wasted is more than baked?"* Warn: we want to see it, not lose it.
@@ -148,42 +148,77 @@
 -- MAGIC %md
 -- MAGIC ## Step 5 · See "trusted" (25-31 min)
 -- MAGIC
--- MAGIC **Jump to:** the pipeline graph, then [02_Explore_Schedule_and_Homework](../02_Explore_Schedule_and_Homework), Parts 1-2
+-- MAGIC **Jump to:** the pipeline graph (README checklist step 8), then the SQL editor: Q1 and Q2
 -- MAGIC
 -- MAGIC **What we do**
 -- MAGIC 1. In the graph, point at the row counts on each node: **1160** into bronze, **1156** in silver.
 -- MAGIC 2. Click `silver.inventory` → **Data quality** tab: `counts_add_up` 2, the other five rules 1 each.
--- MAGIC 3. Notebook 02: run 1a (row counts), 1c (the four dropped rows, found in bronze), 1d (the two warned rows, kept).
--- MAGIC 4. Run the event log query in Part 2.
+-- MAGIC 3. Click `gold.waste_by_store_day` → **Data quality** tab: `complete_store_day` **4** failed of 193, `plausible_waste_rate` **0**.
+-- MAGIC 4. SQL editor: run **Q1** (row counts and the four rows silver left out), then **Q2** (the four incomplete store-days).
+-- MAGIC
+-- MAGIC **Q1 · rows per layer, and the rows silver left out.** Expected: `1160 · 1156 · 1150 · 1155`, then 4 rows: `R000035` wasted more than baked · `R000124` negative sold · `R000578` no product · `R001155` report date 2062.
+-- MAGIC ```sql
+-- MAGIC SELECT 'bronze.inventory' AS table_name, COUNT(*) AS row_count FROM workspace.bronze.inventory UNION ALL
+-- MAGIC SELECT 'silver.inventory',                COUNT(*) FROM workspace.silver.inventory UNION ALL
+-- MAGIC SELECT 'silver.inventory_current',        COUNT(*) FROM workspace.silver.inventory_current UNION ALL
+-- MAGIC SELECT 'silver.inventory_history',        COUNT(*) FROM workspace.silver.inventory_history;
+-- MAGIC
+-- MAGIC SELECT b.report_id, b.franchiseID, b.report_date, b.product, b.baked_units, b.sold_units, b.wasted_units
+-- MAGIC FROM workspace.bronze.inventory b
+-- MAGIC LEFT ANTI JOIN workspace.silver.inventory s ON b.report_id = s.report_id
+-- MAGIC ORDER BY b.report_id;
+-- MAGIC ```
+-- MAGIC
+-- MAGIC **Q2 · store-days that broke `complete_store_day`.** Expected after batches 1 + 2: 4 rows, all 23 Nov: Floured Fantasies 5 · Kyoto Kravings 5 · Sapporo Sweets 5 · Unknown store 1. After batch 3: 3 rows (Sapporo Sweets is complete again).
+-- MAGIC ```sql
+-- MAGIC SELECT report_date, franchiseID, store_name, products_reported, baked_units, wasted_units, waste_rate_pct
+-- MAGIC FROM workspace.gold.waste_by_store_day
+-- MAGIC WHERE products_reported <> 6
+-- MAGIC ORDER BY report_date, franchiseID;
+-- MAGIC ```
 -- MAGIC
 -- MAGIC **What we say**
 -- MAGIC - Data quality is now *visible and counted*, every run. You can alert or build a dashboard on the event log.
 -- MAGIC - `R001155` has the report date **2062**: a typo for 2026. Without a rule, it would sit in gold as a day in the future.
 -- MAGIC - The unknown store `3000048` is kept (a warn rule) and shows as *Unknown store* in gold, instead of disappearing in a join like in Session 2.
+-- MAGIC - The gold rule ties it together: two of the incomplete store-days are rows **silver dropped** (Floured Fantasies, Sapporo Sweets), one is the report a store **voided** (Kyoto Kravings, CDC), one is the unknown store. No single row is wrong any more, but the store-day is incomplete: only a rule on the aggregate sees that. It warns, so the dashboard keeps the store-day and we know to ask the store.
+-- MAGIC - Silver counts only the rows of *this* run (a streaming table); a materialized view with expectations is fully recomputed on every update, so gold's numbers are always for all store-days.
 
 -- COMMAND ----------
 
 -- MAGIC %md
 -- MAGIC ## Step 6 · A corrected report (31-34 min)
 -- MAGIC
--- MAGIC **Jump to:** notebook 02, Part 3
+-- MAGIC **Jump to:** the SQL editor: Q3
 -- MAGIC
--- MAGIC **What we do:** run 3a (current: wasted **7**) and 3b (history: **2** versions) only: the Tokyo Treats correction. Do not run 3c (the void) or 3d (gold) aloud; point to them as self-study.
+-- MAGIC **What we do:** run **Q3**, the Tokyo Treats correction only: current (SCD Type 1) has **1** row, wasted **7**; history (SCD Type 2) has **2** versions, wasted 2 then 7. The void and the gold effect are self-study (optional notebook 02, Part 3c-3d).
+-- MAGIC
+-- MAGIC **Q3 · one report, current vs history.** Expected after batches 1 + 2: `current` R001156 wasted 7 · `history` R000295 wasted 2 (closed 2026-11-25 09:15:00) and R001156 wasted 7 (open). After batch 3: current R001449 wasted 5, history 3 versions.
+-- MAGIC ```sql
+-- MAGIC SELECT 'current (SCD Type 1)' AS version_of, report_id, wasted_units, NULL AS __START_AT, NULL AS __END_AT
+-- MAGIC FROM workspace.silver.inventory_current
+-- MAGIC WHERE franchiseID = 3000001 AND report_date = '2026-11-24' AND product = 'Golden Gate Ginger'
+-- MAGIC UNION ALL
+-- MAGIC SELECT 'history (SCD Type 2)', report_id, wasted_units, __START_AT, __END_AT
+-- MAGIC FROM workspace.silver.inventory_history
+-- MAGIC WHERE franchiseID = 3000001 AND report_date = '2026-11-24' AND product = 'Golden Gate Ginger'
+-- MAGIC ORDER BY version_of, __START_AT;
+-- MAGIC ```
 -- MAGIC
 -- MAGIC **What we say**
 -- MAGIC - The Tokyo Treats store found it miscounted yesterday's waste and re-sent the report. **Type 1** (current) shows the corrected number. **Type 2** (history) keeps the audit trail: who said what, and when it was valid.
 -- MAGIC - We wrote no `MERGE`, no "latest row per key" window, no delete logic. That is `AUTO CDC`. Gold reads the current table, so the dashboard number follows the correction by itself.
--- MAGIC - Self-study after the session: 3c (a voided report: gone from current, closed in history) and 3d (the correction in gold: Tokyo Treats on 24 Nov is the top store-day at **7.6 %**).
+-- MAGIC - Self-study after the session (optional notebook 02): 3c (a voided report: gone from current, closed in history) and 3d (the correction in gold: Tokyo Treats on 24 Nov is the top store-day at **7.6 %**).
 
 -- COMMAND ----------
 
 -- MAGIC %md
 -- MAGIC ## Step 7 · Production-ready: orchestrate it, then the live drop (34-41 min)
 -- MAGIC
--- MAGIC **Jump to:** notebook 02 Part 4 (job steps), [03_Waste_Alert](../03_Waste_Alert), then notebook 01 Part D (live drop). Reference spec: `Instructor/inventory_job.yaml`.
+-- MAGIC **Jump to:** README checklist steps 9-11 (job, live drop), [03_Waste_Alert](../03_Waste_Alert), then the SQL editor: Q4. Reference spec: `Instructor/inventory_job.yaml`.
 -- MAGIC
 -- MAGIC **What we do: the pipeline job (about 2 min)**
--- MAGIC 1. **Jobs & Pipelines → Create → Job** `lakeflow_inventory_job` · task `run_pipeline`, type **Pipeline** → `lakeflow_inventory` · trigger **File arrival** on the path printed in notebook 02 Part 4 (`/Volumes/workspace/bronze/lakeflow_raw/`) · **Job notifications → Failure** → your email.
+-- MAGIC 1. **Jobs & Pipelines → Create → Job** `lakeflow_inventory_job` · task `run_pipeline`, type **Pipeline** → `lakeflow_inventory` · trigger **File arrival** on `/Volumes/workspace/bronze/lakeflow_raw/` · **Job notifications → Failure** → your email.
 -- MAGIC
 -- MAGIC **What we do: what happens next (about 3 min)**
 -- MAGIC
@@ -195,14 +230,22 @@
 -- MAGIC
 -- MAGIC **What we do: the live drop (about 2 min, mostly waiting; a whole run takes about 2 min: pipeline ~50 s, `waste_alert` ~40 s, `check_alerts` 1 s, `refresh_dashboard` ~20 s, so talk through the graph while it runs)**
 -- MAGIC
--- MAGIC 7. Upload `inventory_batch_3.csv` to the volume. Within a few minutes the job starts by itself (file arrival is checked about once a minute). Fallback: click **Run now** on the job. Do **not** also click **Run pipeline**: a pipeline runs one update at a time, so a second start can make the job's pipeline task fail, and a manual update skips the alert tasks. Say it aloud: attendees who skipped the job use **Run pipeline** instead.
+-- MAGIC 7. Upload `inventory_batch_3.csv` to the volume (**+ New → Add or upload data → Upload files to a volume**, as in Step 3). Within a few minutes the job starts by itself (file arrival is checked about once a minute). Fallback: click **Run now** on the job. Do **not** also click **Run pipeline**: a pipeline runs one update at a time, so a second start can make the job's pipeline task fail, and a manual update skips the alert tasks. Say it aloud: attendees who skipped the job use **Run pipeline** instead.
 -- MAGIC 8. While it runs: the pipeline box turns green first; then `waste_alert` (output: **2** rows, `alert_count = 2`: Chiba Chews 26 Nov **7.7 %**, Golden Crumbs 24 Nov **7.1 %**); `check_alerts` → **true**; `refresh_dashboard` runs. Open the dashboard: the two alerts are in the table.
--- MAGIC 9. If there is time: the graph shows **291** rows into bronze, only the new file. Notebook 02 3a: wasted is **5**; 3d: Tokyo Treats is now **6.9 %**, which is why it is no longer on the alert list.
+-- MAGIC 9. If there is time: the graph shows **291** rows into bronze, only the new file. Click `gold.waste_by_store_day` → **Data quality**: `complete_store_day` is now **3** (Sapporo Sweets re-sent the row silver dropped). SQL editor **Q4**: Tokyo Treats 24 Nov is now **6.9 %**, which is why it is no longer on the alert list; Chiba Chews 26 Nov is on top at **7.7 %**.
+-- MAGIC
+-- MAGIC **Q4 · the top store-days, after the live drop.** Expected after batch 3: **7 rows**. Chiba Chews 26 Nov **7.7** · Golden Crumbs 24 Nov **7.1** (the two alerts) · four at **7.0**, not alerts because the rule is `>` 7.0 (Butter Babies 23 Nov, Crust Couture 23 Nov, Golden Crumbs 27 Nov, The Baking Lab 27 Nov) · Tokyo Treats 24 Nov **6.9**. All have `products_reported` 6. (After batches 1 + 2 the same query gives 4 rows: Tokyo Treats 7.6 · Golden Crumbs 7.1 · Butter Babies 7.0 · Crust Couture 7.0.)
+-- MAGIC ```sql
+-- MAGIC SELECT report_date, store_name, products_reported, baked_units, wasted_units, waste_rate_pct
+-- MAGIC FROM workspace.gold.waste_by_store_day
+-- MAGIC WHERE waste_rate_pct >= 6.9
+-- MAGIC ORDER BY waste_rate_pct DESC, report_date, store_name;
+-- MAGIC ```
 -- MAGIC 10. The false branch, in words only (no second live run; show a screenshot from the rehearsal if you have one): with `threshold` = `8`, `alert_count = 0`, `check_alerts` is false, `refresh_dashboard` shows **Excluded** (not run), and the job is still green.
 -- MAGIC
 -- MAGIC **What we say**
 -- MAGIC - **Declarative for the tables, code for the rest, and the job orchestrates both and decides what happens next.**
--- MAGIC - Look at the graph (flash slide F2): the whole pipeline, bronze to gold with quality rules and AUTO CDC, is **one box** and 72 lines of SQL. In the code-first Job (`code-first-job/`) the same tables need **5 hand-wired tasks** and 238 lines (289 with the job definition). Here the other boxes are not plumbing: they are business logic: *after* the data is trusted, check it, and act.
+-- MAGIC - Look at the graph (flash slide F2): the whole pipeline, bronze to gold with quality rules and AUTO CDC, is **one box** and 76 lines of SQL. In the code-first Job (`code-first-job/`) the same tables need **5 hand-wired tasks** and 248 lines (299 with the job definition). Here the other boxes are not plumbing: they are business logic: *after* the data is trusted, check it, and act.
 -- MAGIC - A **task value** is a small result one task hands to the next (`alert_count`). The **If/else** task reads it and picks a branch. No alerts? Nothing more runs, and the job is still green: no alert is not an error.
 -- MAGIC - The alert writes to its own table, never to a pipeline table. The pipeline owns its tables; everything else lives next to them.
 -- MAGIC - Same pipeline, now on a trigger, with an email if anything fails. Triggered mode: it runs, finishes and stops. On Free Edition never use Continuous.
@@ -217,11 +260,11 @@
 -- MAGIC %md
 -- MAGIC ## Step 8 · Wrap-up, homework, Q&A (41-45 min)
 -- MAGIC
--- MAGIC **Jump to:** notebook 02, Part 5
+-- MAGIC **Jump to:** README, *Additional practice* (the homework lives in the optional notebook 02, Part 5)
 -- MAGIC
 -- MAGIC **What we say** (flash slide F3, the takeaway and next steps)
 -- MAGIC - The takeaway: streaming table or materialized view? Declare it, add the quality rules, let Lakeflow run it, and let a job orchestrate it and decide what happens next.
--- MAGIC - Homework (about 30 min): add a `known_supplier` rule and see why a new rule needs a full refresh to check old rows; build `gold.sell_through_by_city`; count the corrected reports in the history table. Expected numbers are in the notebook.
+-- MAGIC - Homework (about 30 min): add a `known_supplier` rule and see why a new rule needs a full refresh to check old rows; build `gold.sell_through_by_city`; count the corrected reports in the history table. Expected numbers are in the optional notebook 02, which also re-checks every number of today.
 -- MAGIC - Pause the job trigger after the session to save your daily compute allowance.
 -- MAGIC - Next session (5, 29 December): Unity Catalog and governance: who can see these tables, and their lineage from file to gold.
 -- MAGIC
@@ -241,7 +284,9 @@
 -- MAGIC | `silver.inventory` | 1156 | 1447 |
 -- MAGIC | `silver.inventory_current` | 1150 | 1439 |
 -- MAGIC | `silver.inventory_history` | 1155 | 1446 |
--- MAGIC | Failed records in that run | has_product 1 · non_negative_counts 1 · waste_within_baked 1 · not_in_future 1 · known_store 1 · counts_add_up 2 | 0 for every rule |
+-- MAGIC | Failed records in that run, `silver.inventory` | has_product 1 · non_negative_counts 1 · waste_within_baked 1 · not_in_future 1 · known_store 1 · counts_add_up 2 | 0 for every rule |
+-- MAGIC | Failed records in that run, `gold.waste_by_store_day` (all store-days, every run) | complete_store_day 4 (of 193) · plausible_waste_rate 0 | complete_store_day 3 (of 241) · plausible_waste_rate 0 |
+-- MAGIC | Incomplete store-days (`products_reported <> 6`), all 23 Nov | Floured Fantasies 5 · Kyoto Kravings 5 · Sapporo Sweets 5 · Unknown store 1 | the same without Sapporo Sweets |
 -- MAGIC | Tokyo Treats 24 Nov Golden Gate Ginger, wasted | 7 (2 versions) | 5 (3 versions) |
 -- MAGIC | Tokyo Treats 24 Nov, store-day waste rate | 7.6 % | 6.9 % |
 -- MAGIC | Overall waste rate | 5.6 % | 5.6 % |

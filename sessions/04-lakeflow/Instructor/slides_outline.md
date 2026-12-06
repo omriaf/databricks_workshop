@@ -71,15 +71,15 @@ The 10 minutes of slides that open the session (Steps 1-2 of [00_Lesson_Walkthro
 - Files live in a **volume**, governed like a table: `/Volumes/workspace/bronze/lakeflow_raw/`.
 - **Serverless**: no cluster to set up; compute starts for the run and stops after it. The first start can take a few minutes.
 
-*Speaker note:* If your catalog is not called `workspace`, notebook 01 prints every path to paste.
+*Speaker note:* Every value we type today is in the README's *Values you will need* table. Other catalog name? Replace `workspace` in those values.
 
 ### Slide 8 · Declarative: say *what*, not *how*
 - You write what each table is (a query), not how or in which order to build it.
 - The engine reads the `FROM` clauses, draws the graph, and runs the steps in order.
-- Data quality rules are one line each (`CONSTRAINT ... EXPECT`): warn, `DROP ROW`, or `FAIL UPDATE`. `DROP ROW` leaves the row out and counts it; it does not quarantine it (bronze still has it).
-- The whole pipeline: **72 lines** of SQL.
+- Data quality rules are one line each (`CONSTRAINT ... EXPECT`): warn, `DROP ROW`, or `FAIL UPDATE`. `DROP ROW` leaves the row out and counts it; it does not quarantine it (bronze still has it). Rules work on rows in silver and on an aggregate in gold (*does every store-day report all 6 products?*).
+- The whole pipeline: **76 lines** of SQL.
 
-*Speaker note:* Those 72 lines replace the ordering, file tracking, upsert, history and quality-counting code you would otherwise write and test.
+*Speaker note:* Those 76 lines replace the ordering, file tracking, upsert, history and quality-counting code you would otherwise write and test.
 
 ### Slide 9 · Streaming table or materialized view?
 - **Streaming table**: each source row processed once; it reads only new files (its checkpoint remembers). Bronze and silver.
@@ -92,20 +92,20 @@ The 10 minutes of slides that open the session (Steps 1-2 of [00_Lesson_Walkthro
 - For every table, ask one question: *is new data arriving that I process once* (**streaming table**), or *is this a result over all current data* (**materialized view**)?
 - Declare it, and Lakeflow does the plumbing: order, retries, data quality, monitoring.
 
-*Speaker note:* "Let's build it." Switch to notebook 01.
+*Speaker note:* "Let's build it." Switch to **Catalog** (README checklist step 1).
 
 ## Flash slides (used later)
 
 ### F1 · Where your files go (Step 3, during the upload)
 - Your two CSV files → the volume `bronze.lakeflow_raw` → Auto Loader → `bronze.inventory`.
-- Then `silver.inventory` (6 rules) → `silver.inventory_current` / `silver.inventory_history` → three `gold.waste_by_*` views.
+- Then `silver.inventory` (6 row rules) → `silver.inventory_current` / `silver.inventory_history` → three `gold.waste_by_*` views (2 business rules on `gold.waste_by_store_day`).
 - Batch 3 stays on your laptop: it is the live drop at the end.
 
 *Speaker note:* Leave it up while people upload; it is slide 4 with the arrows drawn in.
 
 ### F2 · One box vs five tasks (Step 7, with the job graph on screen)
-- Declarative pipeline: **72** lines of SQL, **one** job task.
-- Code-first PySpark Job, same tables: **238** lines in 5 hand-wired tasks (3.3×); **289** with the job definition (4.0×) (from [code-first-job/README.md](../code-first-job/README.md)).
+- Declarative pipeline: **76** lines of SQL, **one** job task.
+- Code-first PySpark Job, same tables: **248** lines in 5 hand-wired tasks (3.3×); **299** with the job definition (3.9×) (from [code-first-job/README.md](../code-first-job/README.md)).
 - Declarative for the tables, code for the rest, and the job orchestrates both and decides what happens next.
 
 *Speaker note:* The code-first version is not a strawman: it gives task-level retries and step-by-step debugging; the price is that you own every rule.

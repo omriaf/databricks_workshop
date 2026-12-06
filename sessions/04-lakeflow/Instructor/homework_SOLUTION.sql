@@ -49,10 +49,10 @@
 -- MAGIC         with_volume = [c for c in all_catalogs if _has_raw_volume(c)]
 -- MAGIC         if with_volume:
 -- MAGIC             raise Exception(f"Catalog '{with_volume[0]}' has the volume bronze.lakeflow_raw but no table "
--- MAGIC                             "silver.inventory_current yet. Run the pipeline first (notebook 01, Part C), "
+-- MAGIC                             "silver.inventory_current yet. Run the pipeline lakeflow_inventory first (README step 7), "
 -- MAGIC                             "then run this cell again.")
 -- MAGIC         raise Exception("No catalog has the table silver.inventory_current yet. "
--- MAGIC                         "Run notebook 01 and the pipeline first, then run this cell again.")
+-- MAGIC                         "Create and run the pipeline lakeflow_inventory first (README steps 2-7), then run this cell again.")
 -- MAGIC
 -- MAGIC # Only the catalog is set. Every query below names its schema: bronze., silver. or gold.
 -- MAGIC spark.sql("USE CATALOG IDENTIFIER(:c)", args={"c": catalog})
@@ -75,6 +75,7 @@
 -- MAGIC - After a normal **Run pipeline**: **0** failed records (or no numbers). No new files arrived, so the streaming table checked no rows.
 -- MAGIC - After **Full refresh all**: **1** failed record: `R000671` (store `3000015`, 2026-11-25, Austin Almond Biscotti, supplier `4000099`). It is a warn rule, so the row stays; silver has **1447** rows.
 -- MAGIC - **Why different:** a streaming table processes each row once. A new rule applies to new rows only. A full refresh re-reads all files from the start, so every row is checked again. (Use full refresh with care in production: it reprocesses everything.)
+-- MAGIC - **Compare with gold:** on `gold.waste_by_store_day` the two business rules show the same numbers after both runs (`complete_store_day` **3**, `plausible_waste_rate` **0**). A materialized view with expectations is fully recomputed on every update, so it checks every store-day each time.
 
 -- COMMAND ----------
 

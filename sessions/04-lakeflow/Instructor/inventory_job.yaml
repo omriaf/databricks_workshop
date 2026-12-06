@@ -22,7 +22,7 @@ variables:
     description: The Unity Catalog catalog that holds the bronze / silver / gold schemas (usually workspace). Used only for the trigger path.
     default: workspace
   pipeline_id:
-    description: The pipeline built in notebook 01, Part C.
+    description: The pipeline lakeflow_inventory, built in the UI (Session 4 README, checklist steps 4-7).
     lookup:
       pipeline: lakeflow_inventory
   dashboard_id:

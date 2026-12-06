@@ -12,11 +12,13 @@ and compares, after every job run, with
   (a) a model of AUTO CDC that sees every event in sequence order (the logic of scripts/verify_and_simulate.py),
   (b) the figures printed by scripts/verify_and_simulate.py itself (parsed from its output) whenever exactly
       files {1, 2} or {1, 2, 3} have been read: 1150 / 1155 and 1439 / 1446.
-Also checks that the three gold SELECTs in 04_gold.py are the pipeline's materialized-view queries, word for word, and
+Also checks that the three gold SELECTs in 04_gold.py are the pipeline's materialized-view queries, word for word, that
+04_gold.py counts the same two gold rules as the pipeline's gold expectations (4 / 3 incomplete store-days), and
 that the notebooks only name, and 99_reset only drops, the job's own *_code_first objects (never a schema).
 Every scenario is required: any file order, one or many micro-batches, and retries must give the same result.
 Exits non-zero if a check fails.
 """
+import ast
 import csv
 import datetime as dt
 import importlib.util
@@ -26,6 +28,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
+from decimal import ROUND_HALF_UP, Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SESSION = os.path.dirname(HERE)
@@ -161,19 +164,36 @@ def reference(files):
 
 
 def gold_measures(current):
-    """Keys and aggregate measures (baked, sold, wasted) of the three gold tables. The joined name columns and the
-    rounded rate are not modelled: they come from the same SQL in both versions (checked word for word below)."""
+    """Keys and aggregate measures (baked, sold, wasted, and for store-days products_reported) of the three gold
+    tables. The joined name columns are not modelled: they come from the same SQL in both versions (checked word for
+    word below)."""
     out = {}
     for name, kf in (("store_day", lambda r: (r["franchiseID"], r["report_date"])),
                      ("product", lambda r: r["product"]), ("supplier", lambda r: r["supplierID"])):
-        a = defaultdict(lambda: [0, 0, 0])
+        a = defaultdict(lambda: [0, 0, 0, set()])
         for r in current.values():
             v = a[kf(r)]
             v[0] += r["baked_units"]
             v[1] += r["sold_units"]
             v[2] += r["wasted_units"]
-        out[name] = {k: tuple(v) for k, v in a.items()}
+            v[3].add(r["product"])
+        out[name] = {k: tuple(v[:3]) + ((len(v[3]),) if name == "store_day" else ()) for k, v in a.items()}
     return out
+
+
+def round1(x):  # Spark ROUND(x, 1): half up
+    return float(Decimal(x).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+GOLD_RULES = [  # same names and conditions as 04_gold.py and the pipeline's gold.waste_by_store_day expectations
+    ("complete_store_day", "products_reported = 6", lambda b, s, w, n: n == 6),
+    ("plausible_waste_rate", "waste_rate_pct BETWEEN 0 AND 15", lambda b, s, w, n: 0 <= round1(100 * w / b) <= 15),
+]
+
+
+def gold_failed(current):  # 04_gold.py: count_if(NOT coalesce(cond, false)) over every store-day, after every rebuild
+    sd = gold_measures(current)["store_day"]
+    return {name: sum(not p(*v) for v in sd.values()) for name, _, p in GOLD_RULES}
 
 
 def cur_set(cur):
@@ -194,11 +214,13 @@ for label, section in re.findall(r"=== (FIRST RUN|AFTER THE LIVE DROP)[^=]*===\n
                      r"\(open versions: (\d+)\)", section)
     tot = re.search(r"total baked=(\d+) sold=(\d+) wasted=(\d+)", section)
     sd = re.search(r"gold.waste_by_store_day rows: (\d+)", section)
+    gf = re.search(r"gold expectations failed_records \(this update, all store-days\): (\{.*?\})", section)
     SIM[frozenset({1, 2}) if label == "FIRST RUN" else frozenset({1, 2, 3})] = dict(
         silver=int(nums[1]), current=int(nums[2]), history=int(nums[3]), open=int(nums[4]),
-        total=tuple(int(x) for x in tot.groups()), store_day=int(sd[1]))
+        total=tuple(int(x) for x in tot.groups()), store_day=int(sd[1]), gold_failed=ast.literal_eval(gf[1]))
 check(len(SIM) == 2, "parsed verify_and_simulate.py figures: " + "; ".join(
-    f"files {sorted(k)}: current {v['current']}, history {v['history']} ({v['open']} open)" for k, v in SIM.items()))
+    f"files {sorted(k)}: current {v['current']}, history {v['history']} ({v['open']} open), gold rules {v['gold_failed']}"
+    for k, v in SIM.items()))
 
 # ---------- static checks ----------
 silver_all = [r for f in (1, 2, 3) for r in FILES[f] if passes(r)]
@@ -218,12 +240,37 @@ def normalize(sql):
 pipeline_sql = open(os.path.join(SESSION, "pipeline", "inventory_pipeline.sql"), encoding="utf-8").read()
 gold_py = open(os.path.join(HERE, "04_gold.py"), encoding="utf-8").read()
 for name in ("waste_by_store_day", "waste_by_product", "waste_by_supplier"):
-    mv = re.search(rf"MATERIALIZED VIEW gold\.{name}\nCOMMENT '[^']*'\nAS (.*?GROUP BY ALL);", pipeline_sql, re.S)
+    # An optional constraint list "( CONSTRAINT ... EXPECT (...), ... )" may sit between the name and COMMENT.
+    mv = re.search(rf"MATERIALIZED VIEW gold\.{name}(?: \((?:[^()]|\([^()]*\))*\))?\nCOMMENT '[^']*'\nAS (.*?GROUP BY ALL);",
+                   pipeline_sql, re.S)
     hw = re.search(rf'"{name}": f"""\n(.*?GROUP BY ALL)"""', gold_py, re.S)
     check(bool(mv and hw) and normalize(mv[1]) == normalize(hw[1]),
           f"04_gold.py {name}: same SELECT as the pipeline's gold.{name} (joins, names, unknown fallbacks, rounding)")
 check("CREATE OR REPLACE TABLE {GOLD_SCHEMA}.{name}_code_first" in gold_py,
       "04_gold.py writes gold.<name>_code_first, never the pipeline's gold.<name>")
+pipe_rules = re.findall(r"CONSTRAINT (\w+)\s+EXPECT \((.*?)\)[,\n]", re.search(
+    r"MATERIALIZED VIEW gold\.waste_by_store_day \((.*?)\n\)\nCOMMENT", pipeline_sql, re.S)[1] + "\n")
+py_rules = re.findall(r'\("(\w+)", "([^"]+)"\)', re.search(r"GOLD_RULES = \[(.*?)\]", gold_py, re.S)[1])
+check(pipe_rules == py_rules == [(n, c) for n, c, _ in GOLD_RULES],
+      f"04_gold.py counts the same gold rules as the pipeline's gold.waste_by_store_day expectations: {py_rules}")
+check("count_if(NOT coalesce({cond}, false))" in gold_py and "FROM {GOLD_SCHEMA}.waste_by_store_day_code_first" in gold_py,
+      "04_gold.py counts every store-day of gold.waste_by_store_day_code_first that breaks a gold rule (NULL = failed)")
+
+
+# ---------- code line counts: count_lines.py output == the numbers in the docs ----------
+cl = subprocess.run([sys.executable, "-I", os.path.join(HERE, "count_lines.py")], capture_output=True, text=True).stdout
+n_sql = int(re.search(r"inventory_pipeline\.sql\s+(\d+)", cl)[1])
+n_job = int(re.search(r"the 5 job tasks\s+(\d+)", cl)[1])
+n_dep = int(re.search(r"deployable \(\+ YAML\)\s+(\d+)", cl)[1])
+DOCS = {
+    "code-first-job/README.md": [f"| **{n_sql}** |", f"| **{n_job}** ({n_job / n_sql:.1f}×) |", f"| **{n_dep}** ({n_dep / n_sql:.1f}×) |"],
+    "Instructor/slides_outline.md": [f"**{n_sql} lines** of SQL", f"Those {n_sql} lines", f"**{n_sql}** lines of SQL",
+                                     f"**{n_job}** lines in 5 hand-wired tasks ({n_job / n_sql:.1f}×); **{n_dep}** with the job definition ({n_dep / n_sql:.1f}×)"],
+    "Instructor/00_Lesson_Walkthrough.sql": [f"The {n_sql} lines of SQL", f"{n_sql} lines of SQL", f"{n_job} lines ({n_dep} with the job definition)"],
+}
+missing = [f"{f}: {t}" for f, ts in DOCS.items() for t in ts if t not in open(os.path.join(SESSION, f), encoding="utf-8").read()]
+check(not missing, f"code lines {n_sql} / {n_job} / {n_dep} (count_lines.py) are the numbers in the code-first README, "
+      f"the slide outline and the walkthrough: {missing or 'ok'}")
 
 
 # ---------- names: the job only owns *_code_first objects in the shared bronze / silver / gold schemas ----------
@@ -295,7 +342,7 @@ def run_scenario(name, runs):
         t = tuple(sum(r[c] for r in cur.values()) for c in ("baked_units", "sold_units", "wasted_units"))
         got = dict(silver=len(m.silver), current=len(cur), history=len(m.history),
                    open=sum(h["valid_to"] is None for h in m.history), total=t,
-                   store_day=len(gold_measures(cur)["store_day"]))
+                   store_day=len(gold_measures(cur)["store_day"]), gold_failed=gold_failed(cur))
         failed = defaultdict(int)
         for x in m.metrics:
             failed[x["rule"]] += x["failed_records"]
@@ -304,13 +351,14 @@ def run_scenario(name, runs):
             check(cur_set(cur) == cur_set(ref["current"]), f"{label}: inventory_current row by row", quiet=True),
             check(hist_set(m.history) == hist_set(ref["history"]), f"{label}: inventory_history version by version", quiet=True),
             check(gold_measures(cur) == gold_measures(ref["current"]), f"{label}: gold keys + measures", quiet=True),
+            check(gold_failed(cur) == gold_failed(ref["current"]), f"{label}: gold rule counts", quiet=True),
             check(dict(failed) == ref["failed"], f"{label}: quality_metrics totals", quiet=True),
         ]
         if frozenset(files_read) in SIM:
             results.append(check(got == SIM[frozenset(files_read)], f"{label}: equals verify_and_simulate.py {got}", quiet=True))
         all_ok &= all(results)
         print(f"{'PASS' if all(results) else 'FAIL'}  {label}: current {got['current']}, history {got['history']} "
-              f"({got['open']} open), store-days {got['store_day']}, tombstones {sum(r['is_deleted'] for r in m.current.values())}"
+              f"({got['open']} open), store-days {got['store_day']} (incomplete {got['gold_failed']['complete_store_day']}), tombstones {sum(r['is_deleted'] for r in m.current.values())}"
               + ("  = pipeline" if frozenset(files_read) in SIM and all(results) else ""))
     return all_ok
 

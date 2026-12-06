@@ -5,7 +5,7 @@
 1. Determinism: runs the generator twice and compares every byte with data/*.csv.
 2. The catch-up cell in 01_Setup_and_Catch_Up.sql holds exactly the same generator code.
 3. The CSVs parse, have the expected row counts, and every deliberate dirty case is present.
-4. Simulates the pipeline (silver expectations + AUTO CDC SCD1/SCD2 + gold) to print the
+4. Simulates the pipeline (silver expectations + AUTO CDC SCD1/SCD2 + gold + the gold expectations) to print the
    expected numbers used in the notebooks, after the first run (batches 1+2) and after batch 3.
 5. The waste-alert job task (03_Waste_Alert.sql): expected alert rows at both stages and both If/else branches;
    the job spec Instructor/inventory_job.yaml (task keys, depends_on, outcome) and 04_lakeflow_waste_dashboard.lvdash.json.
@@ -81,7 +81,8 @@ find_03 = shared_block(magic_lines(os.path.join(SESSION, "03_Waste_Alert.sql")),
 check(find_02 == find_03, "find-catalog cell is identical in notebook 02 and 03_Waste_Alert.sql")
 for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Homework.sql", "03_Waste_Alert.sql",
           "04_lakeflow_waste_dashboard.lvdash.json", "pipeline/inventory_pipeline.sql", "Instructor/00_Lesson_Walkthrough.sql",
-          "Instructor/homework_SOLUTION.sql", "Instructor/inventory_job.yaml", "Instructor/slides_outline.md"]:
+          "Instructor/homework_SOLUTION.sql", "Instructor/inventory_job.yaml", "Instructor/slides_outline.md",
+          "code-first-job/README.md"]:
     text = open(os.path.join(SESSION, f), encoding="utf-8").read()
     check("github.com/omriaf" not in text and "raw.githubusercontent" not in text,
           f"{f} has no branch-bound GitHub links")
@@ -139,7 +140,7 @@ PROTECTED = re.compile(r"\b(bronze\.transactions|silver\.transactions|gold\.sale
 PIPELINE_TABLES = {"bronze.inventory", "silver.inventory", "silver.inventory_current", "silver.inventory_history",
                    "gold.waste_by_store_day", "gold.waste_by_product", "gold.waste_by_supplier"}
 ALLOWED_SQL_TARGETS = PIPELINE_TABLES | {"gold.sell_through_by_city",  # homework MV (added to the pipeline)
-                                         "gold.waste_alerts",          # 01 pre-creates it, 03 writes it
+                                         "gold.waste_alerts",          # 03 creates + writes it; optional 01 pre-creates it
                                          "bronze.lakeflow_raw"}        # the raw landing volume
 WRITE = re.compile(r"\b(?:CREATE(?:\s+OR\s+(?:REFRESH|REPLACE))?(?:\s+TEMPORARY)?\s+(?:STREAMING\s+TABLE|MATERIALIZED\s+VIEW|TABLE|VIEW|VOLUME)"
                    r"(?:\s+IF\s+NOT\s+EXISTS)?|AUTO\s+CDC\s+INTO|INSERT\s+(?:INTO|OVERWRITE)(?:\s+TABLE)?|MERGE\s+INTO"
@@ -305,6 +306,20 @@ RULES = {  # name: (predicate, action) — same as pipeline/inventory_pipeline.s
     "counts_add_up": (lambda r: r["sold_units"] + r["wasted_units"] <= r["baked_units"], "warn"),
 }
 HOMEWORK_RULE = ("known_supplier", lambda r: 4000000 <= r["supplierID"] <= 4000026)
+# Gold business rules on gold.waste_by_store_day (warn), evaluated on each store-day of the aggregate:
+# name: (condition as written in the pipeline, predicate on a store-day dict)
+GOLD_RULES = {
+    "complete_store_day": ("products_reported = 6", lambda d: d["products_reported"] == 6),
+    "plausible_waste_rate": ("waste_rate_pct BETWEEN 0 AND 15", lambda d: 0 <= d["waste_rate_pct"] <= 15),
+}
+_gold_mv = re.search(r"MATERIALIZED VIEW gold\.waste_by_store_day \((.*?)\n\)\nCOMMENT", pipeline_sql, re.S)
+_gold_constraints = re.findall(r"CONSTRAINT (\w+)\s+EXPECT \((.*?)\)(,|\s*$|\s*ON VIOLATION)", _gold_mv[1], re.M) if _gold_mv else []
+check([(n, c) for n, c, _ in _gold_constraints] == [(n, c) for n, (c, _) in GOLD_RULES.items()]
+      and all(t in (",", "") for _, _, t in _gold_constraints),
+      f"pipeline: gold.waste_by_store_day has exactly the gold rules {list(GOLD_RULES)}, both warn (no ON VIOLATION): "
+      f"{[(n, c) for n, c, _ in _gold_constraints]}")
+check("COUNT(DISTINCT c.product) AS products_reported" in pipeline_sql,
+      "pipeline: gold.waste_by_store_day has the column products_reported = COUNT(DISTINCT c.product)")
 
 print("\nDirty rows (rule → report_id, batch, key):")
 for name, (pred, action) in list(RULES.items()) + [(HOMEWORK_RULE[0], (HOMEWORK_RULE[1], "homework"))]:
@@ -356,6 +371,30 @@ def agg(rows, keyf):
     return out
 
 
+def store_days(current):
+    """gold.waste_by_store_day: one dict per (franchiseID, report_date), with the columns the gold rules read."""
+    out = defaultdict(lambda: dict(baked_units=0, sold_units=0, wasted_units=0, products=set()))
+    for r in current:
+        d = out[(r["franchiseID"], r["report_date"])]
+        d["baked_units"] += r["baked_units"]; d["sold_units"] += r["sold_units"]; d["wasted_units"] += r["wasted_units"]
+        d["products"].add(r["product"])
+    for d in out.values():
+        d["products_reported"] = len(d["products"])
+        d["waste_rate_pct"] = rnd(100 * d["wasted_units"] / d["baked_units"])
+    return out
+
+
+def gold_failed(upto):
+    """failed_records of each gold rule in one update. A materialized view with expectations is fully recomputed on
+    every update, so the rule checks every store-day each time (not cumulative, not only the new rows)."""
+    sd = store_days(simulate(upto)["current"].values())
+    return {n: sorted(k for k, d in sd.items() if not pred(d)) for n, (_, pred) in GOLD_RULES.items()}, len(sd)
+
+
+EXPECTED_GOLD = {  # store-days that fail complete_store_day; plausible_waste_rate fails none
+    2: [(3000005, "2026-11-23"), (3000007, "2026-11-23"), (3000020, "2026-11-23"), (3000048, "2026-11-23")],
+    3: [(3000005, "2026-11-23"), (3000007, "2026-11-23"), (3000048, "2026-11-23")],
+}
 STORY = (3000001, dt.date(2026, 11, 24), "Golden Gate Ginger")
 for label, upto in (("FIRST RUN (batches 1 + 2)", 2), ("AFTER THE LIVE DROP (batch 3)", 3)):
     s = simulate(upto)
@@ -388,6 +427,33 @@ for label, upto in (("FIRST RUN (batches 1 + 2)", 2), ("AFTER THE LIVE DROP (bat
     worst = sorted(sd.items(), key=lambda kv: (-kv[1][2] / kv[1][0], kv[0]))[:3]
     print("   top 3 store-days by waste rate:",
           [(k[0], STORES.get(k[0], {}).get("name", "Unknown store"), str(k[1]), rnd(100 * v[2] / v[0])) for k, v in worst])
+    gf, n_sd = gold_failed(upto)
+    print("gold expectations failed_records (this update, all store-days):", {n: len(v) for n, v in gf.items()},
+          f"passed: { {n: n_sd - len(v) for n, v in gf.items()} }")
+    gsd = store_days(cur)
+    for k in gf["complete_store_day"]:
+        d = gsd[k]
+        missing = sorted({r["product"] for r in cur} - d["products"])
+        print(f"   incomplete: {k[0]} {STORES.get(k[0], {}).get('name', 'Unknown store')} {k[1]} "
+              f"products_reported={d['products_reported']} missing={missing}")
+    check([(a, str(b)) for a, b in gf["complete_store_day"]] == EXPECTED_GOLD[upto] and not gf["plausible_waste_rate"],
+          f"{label}: gold rules: complete_store_day fails {len(gf['complete_store_day'])} store-days, "
+          f"plausible_waste_rate fails {len(gf['plausible_waste_rate'])}")
+    rates = [d["waste_rate_pct"] for d in gsd.values()]
+    print(f"   waste_rate_pct range over all store-days: {min(rates)} .. {max(rates)}")
+
+# The gold rule numbers are stated where attendees and the presenter read them.
+_gold_docs = {
+    "README.md": ["`complete_store_day` **4** failed", "`complete_store_day` is now **3**"],
+    "02_Explore_Schedule_and_Homework.sql": ["`complete_store_day` **4** failed of 193 store-days in the first run, **3** of 241",
+                                             "Expected, first run: **4 rows**", "After batch 3: **3 rows**"],
+    "Instructor/00_Lesson_Walkthrough.sql": ["`complete_store_day` **4** failed of 193", "complete_store_day 4 (of 193)",
+                                             "complete_store_day 3 (of 241)", "`complete_store_day` is now **3**"],
+    "Instructor/homework_SOLUTION.sql": ["`complete_store_day` **3**, `plausible_waste_rate` **0**"],
+}
+_missing = [f"{f}: {t}" for f, ts in _gold_docs.items() for t in ts if t not in open(os.path.join(SESSION, f), encoding="utf-8").read()]
+check(not _missing and len(EXPECTED_GOLD[2]) == 4 and len(EXPECTED_GOLD[3]) == 3,
+      f"gold rule counts 4 / 3 / 0 are stated in the README, notebook 02, the walkthrough and the homework solution: {_missing or 'ok'}")
 
 # Waste alert job task (03_Waste_Alert.sql) ---------------------------------------------------
 # The task flags store-days of gold.waste_by_store_day with waste_rate_pct > threshold (the MV's value, rounded to
@@ -404,7 +470,7 @@ check('dbutils.jobs.taskValues.set(key="alert_count"' in alert_text, "03_Waste_A
 ddl_03 = re.search(r"CREATE TABLE IF NOT EXISTS gold\.waste_alerts \(.*?;\n", alert_text, re.S)
 ddl_01 = re.search(r"CREATE TABLE IF NOT EXISTS gold\.waste_alerts \(.*?;\n", open(SETUP, encoding="utf-8").read(), re.S)
 check(bool(ddl_03 and ddl_01) and ddl_01.group(0) == ddl_03.group(0),
-      "gold.waste_alerts: notebook 01 Part A pre-creates it with exactly the CREATE TABLE IF NOT EXISTS of 03_Waste_Alert.sql")
+      "gold.waste_alerts: the optional notebook 01 Part A pre-creates it with exactly the CREATE TABLE IF NOT EXISTS of 03_Waste_Alert.sql")
 
 
 def store_day_rates(upto):
@@ -536,6 +602,7 @@ hw = simulate(3, extra_rule=True)
 print("Task 1 · known_supplier failed_records after a normal update with no new files: 0")
 print(f"Task 1 · known_supplier failed_records after Full refresh all: {hw['failed']['known_supplier']}")
 print(f"         (rows evaluated: {len(hw['bronze'])}; silver rows unchanged: {len(hw['silver'])})")
+print(f"Task 1 · gold rules unchanged by the full refresh: { {n: len(v) for n, v in gold_failed(3)[0].items()} }")
 city = agg(list(hw["current"].values()),
            lambda r: (STORES[r["franchiseID"]]["city"], STORES[r["franchiseID"]]["country"]) if r["franchiseID"] in STORES else ("Unknown store", None))
 rows = sorted(((rnd(100 * so / b), c, n, b, so) for (c, n), (b, so, w) in city.items()), key=lambda x: (-x[0], x[1]))
