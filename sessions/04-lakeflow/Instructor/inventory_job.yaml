@@ -1,6 +1,7 @@
-# Session 4 · the job from notebook 02, Part 4, as a Declarative Automation Bundles (DABs) resource.
+# Session 4 · the job from the README checklist, step 9, as a Declarative Automation Bundles (DABs) resource.
 #
-# Presenter reference only. Attendees build this job in the UI (notebook 02, Part 4); this file is not for pasting
+# Presenter reference only. Attendees build this job in the UI (README checklist step 9; the optional notebook 02,
+# Part 4, has the same steps in more detail); this file is not for pasting
 # into the Jobs UI. It records exactly what the UI steps create: four tasks, a file-arrival trigger, a failure email.
 #
 #   run_pipeline ─▶ waste_alert ─▶ check_alerts ──true──▶ refresh_dashboard

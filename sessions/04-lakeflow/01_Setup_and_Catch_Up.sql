@@ -68,7 +68,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 
 -- MAGIC %md
 -- MAGIC ### Your paths
--- MAGIC The next cell prints every value you need today, for **your** catalog. Keep its output open: you copy from it in Parts B and C, and for the job in notebook 02.
+-- MAGIC The next cell prints every value you need today, for **your** catalog. Keep its output open: you copy from it in Parts B and C, and for the job (README checklist step 9; the same values as the README table *Values you will need*, for your catalog).
 
 -- COMMAND ----------
 

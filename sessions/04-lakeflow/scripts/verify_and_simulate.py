@@ -385,8 +385,10 @@ def store_days(current):
 
 
 def gold_failed(upto):
-    """failed_records of each gold rule in one update. A materialized view with expectations is fully recomputed on
-    every update, so the rule checks every store-day each time (not cumulative, not only the new rows)."""
+    """failed_records of each gold rule when gold.waste_by_store_day is computed in full: every store-day is checked
+    (not cumulative, not only the new rows). The first run of a new view is always computed in full; for later updates
+    the docs differ on incremental refresh of a view with expectations, so the docs give the batch 3 figure with that
+    caveat and point to the query products_reported <> 6, which lists every incomplete store-day."""
     sd = store_days(simulate(upto)["current"].values())
     return {n: sorted(k for k, d in sd.items() if not pred(d)) for n, (_, pred) in GOLD_RULES.items()}, len(sd)
 
@@ -428,7 +430,7 @@ for label, upto in (("FIRST RUN (batches 1 + 2)", 2), ("AFTER THE LIVE DROP (bat
     print("   top 3 store-days by waste rate:",
           [(k[0], STORES.get(k[0], {}).get("name", "Unknown store"), str(k[1]), rnd(100 * v[2] / v[0])) for k, v in worst])
     gf, n_sd = gold_failed(upto)
-    print("gold expectations failed_records (this update, all store-days):", {n: len(v) for n, v in gf.items()},
+    print("gold expectations failed_records (full recompute, all store-days):", {n: len(v) for n, v in gf.items()},
           f"passed: { {n: n_sd - len(v) for n, v in gf.items()} }")
     gsd = store_days(cur)
     for k in gf["complete_store_day"]:
@@ -444,11 +446,11 @@ for label, upto in (("FIRST RUN (batches 1 + 2)", 2), ("AFTER THE LIVE DROP (bat
 
 # The gold rule numbers are stated where attendees and the presenter read them.
 _gold_docs = {
-    "README.md": ["`complete_store_day` **4** failed", "`complete_store_day` is now **3**"],
+    "README.md": ["`complete_store_day` **4** failed", "now has **3** incomplete store-days", "shows `complete_store_day` **3**"],
     "02_Explore_Schedule_and_Homework.sql": ["`complete_store_day` **4** failed of 193 store-days in the first run, **3** of 241",
                                              "Expected, first run: **4 rows**", "After batch 3: **3 rows**"],
     "Instructor/00_Lesson_Walkthrough.sql": ["`complete_store_day` **4** failed of 193", "complete_store_day 4 (of 193)",
-                                             "complete_store_day 3 (of 241)", "`complete_store_day` is now **3**"],
+                                             "complete_store_day 3 (of 241)", "Re-run **Q2**: **3** incomplete store-days"],
     "Instructor/homework_SOLUTION.sql": ["`complete_store_day` **3**, `plausible_waste_rate` **0**"],
 }
 _missing = [f"{f}: {t}" for f, ts in _gold_docs.items() for t in ts if t not in open(os.path.join(SESSION, f), encoding="utf-8").read()]
@@ -530,6 +532,14 @@ ddl_03 = re.search(r"CREATE TABLE IF NOT EXISTS gold\.waste_alerts \(.*?;\n", al
 ddl_01 = re.search(r"CREATE TABLE IF NOT EXISTS gold\.waste_alerts \(.*?;\n", open(SETUP, encoding="utf-8").read(), re.S)
 check(bool(ddl_03 and ddl_01) and ddl_01.group(0) == ddl_03.group(0),
       "gold.waste_alerts: the optional notebook 01 Part A pre-creates it with exactly the CREATE TABLE IF NOT EXISTS of 03_Waste_Alert.sql")
+# README checklist step 9: the same DDL for the SQL editor, fully qualified and indented inside the list item.
+_readme = open(os.path.join(SESSION, "README.md"), encoding="utf-8").read()
+_ddl_md = re.search(r"```sql\n(     CREATE TABLE IF NOT EXISTS workspace\.gold\.waste_alerts \(.*?;)\n     ```", _readme, re.S)
+_ddl_md = "\n".join(l[5:] for l in _ddl_md.group(1).split("\n")).replace("workspace.gold.waste_alerts", "gold.waste_alerts", 1) + "\n" \
+    if _ddl_md else None
+check(bool(ddl_03) and _ddl_md == ddl_03.group(0),
+      "gold.waste_alerts: README checklist step 9 has the same CREATE TABLE IF NOT EXISTS as notebooks 03 and 01 "
+      "(only the name is qualified: workspace.gold.waste_alerts)")
 
 
 def store_day_rates(upto):

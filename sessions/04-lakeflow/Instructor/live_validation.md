@@ -181,3 +181,5 @@ volume"; and the two notes "A one-off notebook run executes every cell") describ
 re-validate the empty-volume catch-up or batch 3 from the notebook, delete the `%skip` line of that cell first (for a
 one-off job run: in the imported copy). Tested on serverless with a scratch notebook: `%skip` then `%python` skips the cell
 and the next cell runs; `%python` then `%skip` fails with `UsageError: Line magic function %skip not found`.
+
+**6 December 2026 (note, no new run):** the job steps now live in the README checklist, step 9 (UI only); notebook 02 Part 4 is an optional helper with the same steps. Entries above that say "notebook 02 Part 4" describe the earlier layout.

@@ -214,7 +214,7 @@ for label, section in re.findall(r"=== (FIRST RUN|AFTER THE LIVE DROP)[^=]*===\n
                      r"\(open versions: (\d+)\)", section)
     tot = re.search(r"total baked=(\d+) sold=(\d+) wasted=(\d+)", section)
     sd = re.search(r"gold.waste_by_store_day rows: (\d+)", section)
-    gf = re.search(r"gold expectations failed_records \(this update, all store-days\): (\{.*?\})", section)
+    gf = re.search(r"gold expectations failed_records \(full recompute, all store-days\): (\{.*?\})", section)
     SIM[frozenset({1, 2}) if label == "FIRST RUN" else frozenset({1, 2, 3})] = dict(
         silver=int(nums[1]), current=int(nums[2]), history=int(nums[3]), open=int(nums[4]),
         total=tuple(int(x) for x in tot.groups()), store_day=int(sd[1]), gold_failed=ast.literal_eval(gf[1]))

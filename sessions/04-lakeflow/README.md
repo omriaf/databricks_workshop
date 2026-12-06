@@ -16,7 +16,7 @@ No Python coding knowledge is needed, and no prior pipeline experience. The whol
 2. Download the three data files below: open each file, click **Download raw file**, and save it in one folder. Do not open or change them.
 3. Download notebook 03, the job's alert task, the same way, then in Databricks click **Workspace → Import → File** and import it.
 4. Open the pipeline file below and keep the tab open. In the session you copy its text with **Copy raw file**.
-5. Optional: the dashboard file (import it the same way; without it the job has one task less) and the two **optional helper notebooks** 01 and 02 (catch-up, explore and verify, homework). The session does not need them.
+5. Optional: the dashboard file (you import and publish it in checklist step 9; without it the job has one task less) and the two **optional helper notebooks** 01 and 02 (catch-up, explore and verify, homework). The session does not need them.
 
 | What | File | How to get it |
 |---|---|---|
@@ -54,7 +54,7 @@ Other catalog name? Replace `workspace` in these values (and for the optional da
 
 Everything here is done in the UI. Copy each value from the table above.
 
-1. **Check your schemas.** Click **Catalog** in the left sidebar → `workspace`: you see `bronze`, `silver` and `gold`. (Missing one? Optional notebook 01, Part A, creates it.)
+1. **Check your schemas.** Click **Catalog** in the left sidebar → `workspace`: you see `bronze`, `silver` and `gold`. (Missing one? **Catalog** → `workspace` → **Create** → **Schema**, name it, **Create**; or the optional notebook 01, Part A, creates it.)
 2. **Create the volume.** **Catalog** → `workspace` → `bronze` → **Create** → **Volume**. Name `lakeflow_raw`, type **Managed volume** → **Create**.
 3. **Upload the first two files.** **+ New → Add or upload data → Upload files to a volume** → `workspace` › `bronze` › `lakeflow_raw` → drag in `inventory_batch_1.csv` and `inventory_batch_2.csv` → **Upload**. Keep `inventory_batch_3.csv` for step 10. Put only these CSV files in the volume: the pipeline reads every file in it.
 4. **Create the pipeline.** **+ New → ETL pipeline**. Name `lakeflow_inventory`, default catalog `workspace`, default schema `silver`. Choose **Start with an empty file**, language **SQL**. Build exactly **one** pipeline (Free Edition allows one of each type).
@@ -65,13 +65,33 @@ Everything here is done in the UI. Copy each value from the table above.
    - Row counts on the nodes: **1160** into `bronze.inventory`, **1156** in `silver.inventory`.
    - Click `silver.inventory` → **Data quality** tab: `counts_add_up` **2** failed, the other five rules **1** each.
    - Click `gold.waste_by_store_day` → **Data quality** tab: `complete_store_day` **4** failed (store-days without all 6 products), `plausible_waste_rate` **0**.
-9. **Build the job.** **Jobs & Pipelines → Create → Job**, name `lakeflow_inventory_job`, then add the four tasks from the table, in order, each depending on the one before (`refresh_dashboard` on `check_alerts (true)`; skip it if you did not import the dashboard). On `run_pipeline` leave *Full refresh* off. In `check_alerts`, type `{{tasks.waste_alert.values.alert_count}}` exactly (the UI does not suggest task value names). Then **Add trigger → File arrival** on the volume path, and under **Job notifications** add your email for **Failure**.
+9. **Build the job.** Only if you use the optional dashboard, first:
+   - Open the **SQL editor** (left sidebar), paste this and click **Run**. It creates the empty alert log the dashboard reads; the job's `waste_alert` task (notebook 03) uses exactly the same statement, so nothing changes when it runs.
+
+     ```sql
+     CREATE TABLE IF NOT EXISTS workspace.gold.waste_alerts (
+       alert_time     TIMESTAMP COMMENT 'When the alert task ran.',
+       threshold_pct  DOUBLE    COMMENT 'The threshold used in that run, in percent.',
+       report_date    DATE,
+       franchiseID    BIGINT,
+       store_name     STRING,
+       city           STRING,
+       country        STRING,
+       baked_units    BIGINT,
+       wasted_units   BIGINT,
+       waste_rate_pct DOUBLE
+     )
+     COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert threshold, one set of rows per alert run. Written by 03_Waste_Alert, not by the pipeline.';
+     ```
+   - Import `04_lakeflow_waste_dashboard.lvdash.json` (**Workspace → Import → File**), open it, choose the *Serverless Starter Warehouse*, and click **Publish** (a job can only refresh a published dashboard).
+
+   Then **Jobs & Pipelines → Create → Job**, name `lakeflow_inventory_job`, then add the four tasks from the table, in order, each depending on the one before (`refresh_dashboard` on `check_alerts (true)`; skip it if you did not import the dashboard). On `run_pipeline` leave *Full refresh* off. In `check_alerts`, type `{{tasks.waste_alert.values.alert_count}}` exactly (the UI does not suggest task value names). Then **Add trigger → File arrival** on the volume path, and under **Job notifications** add your email for **Failure**.
 10. **The live drop.** Upload `inventory_batch_3.csv` to the same volume (as in step 3). Within a few minutes the job starts by itself (file arrival is checked about once a minute); or click **Run now**. Do not also click **Run pipeline**: let the job run it. No job? Then click **Run pipeline**.
-11. **Watch it decide.** In the job run: `waste_alert` finds **2** store-days above 7.0 % (Chiba Chews 26 Nov **7.7 %**, Golden Crumbs 24 Nov **7.1 %**), `check_alerts` is **true**, `refresh_dashboard` runs. The pipeline graph shows **291** new rows into bronze, only the new file. On `gold.waste_by_store_day`, `complete_store_day` is now **3**: batch 3 re-sent the report that silver had dropped.
+11. **Watch it decide.** In the job run: `waste_alert` finds **2** store-days above 7.0 % (Chiba Chews 26 Nov **7.7 %**, Golden Crumbs 24 Nov **7.1 %**), `check_alerts` is **true**, `refresh_dashboard` runs. The pipeline graph shows **291** new rows into bronze, only the new file. `gold.waste_by_store_day` now has **3** incomplete store-days, not 4: batch 3 re-sent the report that silver had dropped. Its **Data quality** tab shows `complete_store_day` **3** when the view is recomputed in full; if this update refreshed it incrementally, the tab may count only the store-days that changed.
 
 **If the pipeline run fails:** *Found the unbound parameter: source_path*: step 6 is missing, or it went into **Configuration**. *Path does not exist* or *No files found*: check the value in step 6 and the upload in step 3. *Table already exists* or *already managed by another pipeline*: one of the 7 pipeline table names exists from an earlier pipeline; ask the presenter. Never drop a schema to fix it.
 
-**The dashboard's alert widgets** show an error until the job's `waste_alert` task has run once: that task creates `gold.waste_alerts`. In the job, `waste_alert` always runs before `refresh_dashboard`, so the refresh works on the first run.
+**The dashboard's alert widgets** show **0** and no rows until the job's `waste_alert` task has run once, because step 9 created the empty `gold.waste_alerts`. Skipped that statement? Then they show an error until the first job run, which creates the table too; in the job `waste_alert` always runs before `refresh_dashboard`, so the refresh still works.
 
 **Could not download the files?** The optional notebook 01 has a **catch-up cell** that writes the same files into your volume: delete its first line, `%skip`, then click **Run** on that cell.
 
@@ -193,7 +213,7 @@ Seven rows are wrong on purpose, so the data quality rules have something to fin
 | R000578 | extra row | no product | `has_product` | dropped |
 | R001155 | extra row | report date 2062-11-25 (a typo for 2026) | `not_in_future` | dropped |
 
-**What the gold rules find.** `complete_store_day` checks each store-day of `gold.waste_by_store_day`, not single rows, and counts every store-day on every run (a materialized view with expectations is fully recomputed on each update). After batches 1 + 2: **4** store-days on 23 November have fewer than 6 products: Floured Fantasies `3000005` (Pearly Pies, dropped by `waste_within_baked`), Kyoto Kravings `3000007` (Outback Oatmeal, voided by CDC), Sapporo Sweets `3000020` (Tokyo Tidbits, dropped by `non_negative_counts`) and the unknown store `3000048` (1 product). After batch 3: **3**, because Sapporo Sweets re-sent its Tokyo Tidbits report (`R001450`). `plausible_waste_rate` finds **0** at both stages (store-day rates run from 3.6 % to 7.7 %).
+**What the gold rules find.** `complete_store_day` checks each store-day of `gold.waste_by_store_day`, not single rows, (unlike silver, a streaming table that checks only the new rows of each run). `SELECT * FROM workspace.gold.waste_by_store_day WHERE products_reported <> 6` lists the incomplete store-days at any time. After batches 1 + 2: **4** store-days on 23 November have fewer than 6 products: Floured Fantasies `3000005` (Pearly Pies, dropped by `waste_within_baked`), Kyoto Kravings `3000007` (Outback Oatmeal, voided by CDC), Sapporo Sweets `3000020` (Tokyo Tidbits, dropped by `non_negative_counts`) and the unknown store `3000048` (1 product). After batch 3: **3**, because Sapporo Sweets re-sent its Tokyo Tidbits report (`R001450`). `plausible_waste_rate` finds **0** at both stages (store-day rates run from 3.6 % to 7.7 %).
 
 The files are generated by `scripts/generate_inventory_data.py`. They contain no organizational or customer data.
 

@@ -75,7 +75,7 @@
 -- MAGIC - After a normal **Run pipeline**: **0** failed records (or no numbers). No new files arrived, so the streaming table checked no rows.
 -- MAGIC - After **Full refresh all**: **1** failed record: `R000671` (store `3000015`, 2026-11-25, Austin Almond Biscotti, supplier `4000099`). It is a warn rule, so the row stays; silver has **1447** rows.
 -- MAGIC - **Why different:** a streaming table processes each row once. A new rule applies to new rows only. A full refresh re-reads all files from the start, so every row is checked again. (Use full refresh with care in production: it reprocesses everything.)
--- MAGIC - **Compare with gold:** on `gold.waste_by_store_day` the two business rules show the same numbers after both runs (`complete_store_day` **3**, `plausible_waste_rate` **0**). A materialized view with expectations is fully recomputed on every update, so it checks every store-day each time.
+-- MAGIC - **Compare with gold:** the gold rules check the gold result, every store-day, not new rows. Query 2b of notebook 02 lists the same **3** incomplete store-days before and after the full refresh, and the **Full refresh all** run shows `complete_store_day` **3**, `plausible_waste_rate` **0** on the Data quality tab of `gold.waste_by_store_day`.
 
 -- COMMAND ----------
 

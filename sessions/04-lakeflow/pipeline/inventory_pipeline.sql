@@ -72,8 +72,10 @@ STORED AS SCD TYPE 2;
 
 -- GOLD · materialized views: a result over all current data, up to date as of their last refresh.
 -- They read silver.inventory_current, so every correction and void flows through on the next run.
--- Business rules on the aggregate (warn: keep the store-day, count it). Silver checked single rows; these check a whole
--- store-day. A view with expectations is fully recomputed on every update, so its counts are always for all store-days.
+-- Business rules on the aggregate (warn: keep the store-day, count it). Silver checks single rows, only the new ones of
+-- each run; these check the gold result, a whole store-day at a time.
+-- Docs note: the materialized view SQL reference says a view with expectations is fully refreshed on each update; the
+-- incremental refresh page says one with warn expectations can refresh incrementally. Confirm the counts in rehearsal.
 CREATE OR REFRESH MATERIALIZED VIEW gold.waste_by_store_day (
   CONSTRAINT complete_store_day   EXPECT (products_reported = 6),
   CONSTRAINT plausible_waste_rate EXPECT (waste_rate_pct BETWEEN 0 AND 15)

@@ -41,7 +41,7 @@
 -- MAGIC 3. In the live workspace: confirm **Catalog → workspace** shows `bronze`, `silver` and `gold` (from Session 2). Do **not** create the volume `bronze.lakeflow_raw` and do not upload files: you do both live in Step 3. Do not run notebook 01 either: the live path needs no helper notebook.
 -- MAGIC 4. Have `inventory_batch_1.csv`, `inventory_batch_2.csv` and `inventory_batch_3.csv` in a local folder, ready to drag.
 -- MAGIC 5. Open tabs: this notebook · **Catalog** · the README (its *Values you will need* table) · notebook 03 (`03_Waste_Alert`, imported, not run) · the raw GitHub page of `pipeline/inventory_pipeline.sql` · a **SQL editor** tab with the four queries Q1-Q4 below pasted in · *Jobs & Pipelines*.
--- MAGIC    - Import `04_lakeflow_waste_dashboard.lvdash.json`, choose the *Serverless Starter Warehouse*, and **Publish** it (a dashboard task can only refresh a published dashboard). Before the pipeline and the job have run, all its widgets show an error: the gold views do not exist yet, and `gold.waste_alerts` is created by the job's `waste_alert` task on its first run. That is fine: in the job, `waste_alert` always runs before `refresh_dashboard`. Also confirm the labels *Add task → If/else condition* and *Add task → Dashboard* in the rehearsal.
+-- MAGIC    - Import `04_lakeflow_waste_dashboard.lvdash.json`, choose the *Serverless Starter Warehouse*, and **Publish** it (a dashboard task can only refresh a published dashboard). First run the alert-log statement of README checklist step 9 in the SQL editor (the same table definition as notebook 03): then the alert widgets show **0**. The two gold charts show an error until the pipeline has run; that is fine. (Without that statement the alert widgets also show an error until the job's `waste_alert` task has run once; it creates the table, and in the job it always runs before `refresh_dashboard`.) Also confirm the labels *Add task → If/else condition* and *Add task → Dashboard* in the rehearsal.
 -- MAGIC 6. Attach the SQL editor tab to the *Serverless Starter Warehouse* so the first query is fast.
 -- MAGIC 7. Light theme, zoom 125-150 %, sidebars collapsed, notifications off.
 -- MAGIC 8. Post the session folder link in the chat at the start, so attendees can download while you talk.
@@ -182,7 +182,7 @@
 -- MAGIC - `R001155` has the report date **2062**: a typo for 2026. Without a rule, it would sit in gold as a day in the future.
 -- MAGIC - The unknown store `3000048` is kept (a warn rule) and shows as *Unknown store* in gold, instead of disappearing in a join like in Session 2.
 -- MAGIC - The gold rule ties it together: two of the incomplete store-days are rows **silver dropped** (Floured Fantasies, Sapporo Sweets), one is the report a store **voided** (Kyoto Kravings, CDC), one is the unknown store. No single row is wrong any more, but the store-day is incomplete: only a rule on the aggregate sees that. It warns, so the dashboard keeps the store-day and we know to ask the store.
--- MAGIC - Silver counts only the rows of *this* run (a streaming table); a materialized view with expectations is fully recomputed on every update, so gold's numbers are always for all store-days.
+-- MAGIC - Silver counts only the new rows of *this* run (a streaming table); the gold rules check the gold result, every store-day. Q2 always lists all of them. (Rehearsal check: after batch 3 the gold Data quality tab should say 3; the docs differ on whether a view with expectations refreshes incrementally, and an incremental refresh may count only changed store-days.)
 
 -- COMMAND ----------
 
@@ -232,7 +232,7 @@
 -- MAGIC
 -- MAGIC 7. Upload `inventory_batch_3.csv` to the volume (**+ New → Add or upload data → Upload files to a volume**, as in Step 3). Within a few minutes the job starts by itself (file arrival is checked about once a minute). Fallback: click **Run now** on the job. Do **not** also click **Run pipeline**: a pipeline runs one update at a time, so a second start can make the job's pipeline task fail, and a manual update skips the alert tasks. Say it aloud: attendees who skipped the job use **Run pipeline** instead.
 -- MAGIC 8. While it runs: the pipeline box turns green first; then `waste_alert` (output: **2** rows, `alert_count = 2`: Chiba Chews 26 Nov **7.7 %**, Golden Crumbs 24 Nov **7.1 %**); `check_alerts` → **true**; `refresh_dashboard` runs. Open the dashboard: the two alerts are in the table.
--- MAGIC 9. If there is time: the graph shows **291** rows into bronze, only the new file. Click `gold.waste_by_store_day` → **Data quality**: `complete_store_day` is now **3** (Sapporo Sweets re-sent the row silver dropped). SQL editor **Q4**: Tokyo Treats 24 Nov is now **6.9 %**, which is why it is no longer on the alert list; Chiba Chews 26 Nov is on top at **7.7 %**.
+-- MAGIC 9. If there is time: the graph shows **291** rows into bronze, only the new file. Re-run **Q2**: **3** incomplete store-days now (Sapporo Sweets re-sent the row silver dropped); the gold **Data quality** tab shows `complete_store_day` **3** if the view was recomputed in full (see Step 5). SQL editor **Q4**: Tokyo Treats 24 Nov is now **6.9 %**, which is why it is no longer on the alert list; Chiba Chews 26 Nov is on top at **7.7 %**.
 -- MAGIC
 -- MAGIC **Q4 · the top store-days, after the live drop.** Expected after batch 3: **7 rows**. Chiba Chews 26 Nov **7.7** · Golden Crumbs 24 Nov **7.1** (the two alerts) · four at **7.0**, not alerts because the rule is `>` 7.0 (Butter Babies 23 Nov, Crust Couture 23 Nov, Golden Crumbs 27 Nov, The Baking Lab 27 Nov) · Tokyo Treats 24 Nov **6.9**. All have `products_reported` 6. (After batches 1 + 2 the same query gives 4 rows: Tokyo Treats 7.6 · Golden Crumbs 7.1 · Butter Babies 7.0 · Crust Couture 7.0.)
 -- MAGIC ```sql
@@ -285,7 +285,7 @@
 -- MAGIC | `silver.inventory_current` | 1150 | 1439 |
 -- MAGIC | `silver.inventory_history` | 1155 | 1446 |
 -- MAGIC | Failed records in that run, `silver.inventory` | has_product 1 · non_negative_counts 1 · waste_within_baked 1 · not_in_future 1 · known_store 1 · counts_add_up 2 | 0 for every rule |
--- MAGIC | Failed records in that run, `gold.waste_by_store_day` (all store-days, every run) | complete_store_day 4 (of 193) · plausible_waste_rate 0 | complete_store_day 3 (of 241) · plausible_waste_rate 0 |
+-- MAGIC | Failed records in that run, `gold.waste_by_store_day` (all store-days; batch 3 figure assumes a full recompute) | complete_store_day 4 (of 193) · plausible_waste_rate 0 | complete_store_day 3 (of 241) · plausible_waste_rate 0 |
 -- MAGIC | Incomplete store-days (`products_reported <> 6`), all 23 Nov | Floured Fantasies 5 · Kyoto Kravings 5 · Sapporo Sweets 5 · Unknown store 1 | the same without Sapporo Sweets |
 -- MAGIC | Tokyo Treats 24 Nov Golden Gate Ginger, wasted | 7 (2 versions) | 5 (3 versions) |
 -- MAGIC | Tokyo Treats 24 Nov, store-day waste rate | 7.6 % | 6.9 % |

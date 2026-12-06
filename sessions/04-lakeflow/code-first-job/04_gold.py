@@ -7,8 +7,7 @@
 # MAGIC **This is a full recompute on every run:** every row of `silver.inventory_current_code_first` is read again, even if only one report changed.
 # MAGIC A materialized view in a serverless pipeline can often refresh **incrementally** (only what changed), and the pipeline
 # MAGIC decides that for you. Doing that in your own code would mean tracking changes (for example with Change Data Feed) and merging
-# MAGIC each aggregate ourselves. For three small tables, a full recompute is the honest choice. (The pipeline's
-# MAGIC `gold.waste_by_store_day` has expectations, and a materialized view with expectations is fully recomputed too.)
+# MAGIC each aggregate ourselves. For three small tables, a full recompute is the honest choice.
 # MAGIC
 # MAGIC The pipeline's two gold expectations (`complete_store_day`, `plausible_waste_rate`, both warn) have no Data quality tab
 # MAGIC here: after the rebuild we count the store-days that break them ourselves.
