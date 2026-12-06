@@ -9,8 +9,8 @@
 -- MAGIC
 -- MAGIC | Min | Step | Live asset | Jump to |
 -- MAGIC | --- | --- | --- | --- |
--- MAGIC | 0-5 | 1 · Slides: why pipelines, the inventory story, the medallion, Poll 1 | slides 1-5 | [slides_outline.md](slides_outline.md) |
--- MAGIC | 5-10 | 2 · Slides: the Lakeflow map, the declarative idea, streaming table vs materialized view, the takeaway | slides 6-10 | [slides_outline.md](slides_outline.md) |
+-- MAGIC | 0-5 | 1 · Slides: title, about me, the A→Z series, before we start, agenda, what is a pipeline, the inventory story, what we'll build | slides 1-8 | [slides_outline.md](slides_outline.md) |
+-- MAGIC | 5-10 | 2 · Slides: the Lakeflow map, declarative (silver expectations), business rules on gold, streaming table vs materialized view, the takeaway | slides 9-13 | [slides_outline.md](slides_outline.md) |
 -- MAGIC | 10-13 | 3 · Hands-on: check the schemas, create the volume, upload batches 1 and 2 (UI only) | Catalog | README checklist steps 1-3 |
 -- MAGIC | 13-26 | 4 · Hands-on: build the ONE pipeline iteratively with Genie Code, in 3 stages; Free Edition tips while serverless starts | Lakeflow Pipelines Editor + Genie Code | [genie_code_prompts.md](genie_code_prompts.md) · README checklist steps 4-7 |
 -- MAGIC | 26-31 | 5 · See "trusted": silver first (1160 → 1156, its Data quality tab), then the gold business rules (Data quality tab, Q2) | pipeline graph + SQL editor | README checklist step 8 · query Q2 |
@@ -18,7 +18,7 @@
 -- MAGIC | 33-41 | 7 · Production-ready: a 4-task job (pipeline → waste alert → If/else → dashboard), file-arrival trigger, the live drop with **Run now** right after it; the false branch in words | Jobs & Pipelines | README checklist steps 9-11, [03_Waste_Alert](../03_Waste_Alert), query Q4 |
 -- MAGIC | 41-45 | 8 · Wrap-up, homework, Q&A | README | Additional practice (optional notebook 02, Part 5) |
 -- MAGIC
--- MAGIC **Timing (v2 agenda, approved 6 December 2026):** 10 minutes of slides (Steps 1-2, 0-10, unchanged; outline in [slides_outline.md](slides_outline.md)), 31 minutes hands-on (Steps 3-7), 4 minutes wrap-up. What moved, against the previous plan: **4 minutes** went from Step 3 (5 → **3**: volume and upload in the UI only, no notebook), Step 5 (6 → **5**: the warn/drop/fail quiz and the notebook 02 walk are dropped; silver numbers first, then the gold rules) and Step 6 (3 → **2**: one query, Q3) to Step 4 (10 → **13**: the pipeline is built live with Genie Code in three stages, skeleton, data quality rules, AUTO CDC, instead of pasted in one go) and Step 7 (7 → **8**: **Run now** right after the live drop, plus a cut point). Step 8 keeps its 4. Cut points, so a slow Genie Code or serverless start never eats the job: **minute 19** (stage 1 not green) and **minute 23** (stage 2 not done) in Step 4, **minute 33** (job not started) in Step 7. `scripts/verify_and_simulate.py` checks that the steps run 0 to 45 without gaps.
+-- MAGIC **Timing (v2 agenda, approved 6 December 2026):** 10 minutes of slides (Steps 1-2, 0-10: slides 1-13 of the final deck, outline in [slides_outline.md](slides_outline.md); Poll 1 and the *Unity Catalog and serverless* slide were removed, slide 11 *Business rules on gold* was added; slides 14-20 are used during the hands-on and the wrap-up), 31 minutes hands-on (Steps 3-7), 4 minutes wrap-up. What moved, against the previous plan: **4 minutes** went from Step 3 (5 → **3**: volume and upload in the UI only, no notebook), Step 5 (6 → **5**: the warn/drop/fail quiz and the notebook 02 walk are dropped; silver numbers first, then the gold rules) and Step 6 (3 → **2**: one query, Q3) to Step 4 (10 → **13**: the pipeline is built live with Genie Code in three stages, skeleton, data quality rules, AUTO CDC, instead of pasted in one go) and Step 7 (7 → **8**: **Run now** right after the live drop, plus a cut point). Step 8 keeps its 4. Cut points, so a slow Genie Code or serverless start never eats the job: **minute 19** (stage 1 not green) and **minute 23** (stage 2 not done) in Step 4, **minute 33** (job not started) in Step 7. `scripts/verify_and_simulate.py` checks that the steps run 0 to 45 without gaps.
 -- MAGIC
 -- MAGIC **The one takeaway**
 -- MAGIC > For every table, ask one question: *is new data arriving that I process once* (**streaming table**), or *is this a result over all current data* (**materialized view**)? Declare it, and Lakeflow does the plumbing: order, retries, data quality, monitoring.
@@ -56,20 +56,21 @@
 -- MAGIC %md
 -- MAGIC ## Step 1 · Why pipelines: the inventory story (0-5 min)
 -- MAGIC
--- MAGIC **What we do:** slides 1-5 of [slides_outline.md](slides_outline.md). On slide 2, show the first lines of a CSV (below); on slide 4, the medallion line of the diagram above. Post the session folder link in the chat.
+-- MAGIC **What we do:** slides 1-8 of [slides_outline.md](slides_outline.md). On slide 7, show the first lines of a CSV (below); on slide 8, the diagram above. Post the session folder link in the chat.
 -- MAGIC
--- MAGIC **What we say: the story (slides 1-2, about 2 min)**
--- MAGIC - Previous sessions: we uploaded files, wrote bronze → silver → gold by hand, and asked questions on top. Today the same idea becomes a **pipeline** that runs itself. Follow along in your Free Edition workspace.
--- MAGIC - New data today: every Bakehouse store sends an evening report per product — **baked, sold, wasted**. Waste is money in the bin.
--- MAGIC - Raw data is messy: a typo in the year, a negative number, a missing product, a store we do not know.
--- MAGIC - And reality changes: a store finds a mistake and **re-sends** yesterday's report, or **voids** one. Which number is true?
+-- MAGIC **What we say: welcome, about me, the series (slides 1-3, about 1.25 min)**
+-- MAGIC - From Raw to Trusted: raw CSV files → one pipeline → trusted tables → a job that acts on them.
+-- MAGIC - About me: 30 seconds.
+-- MAGIC - The Databricks A→Z series: sessions 1-6, today is **#4**. It builds on Session 2: the same `bronze`, `silver` and `gold` schemas; we add tables next to Session 2's and never change them.
 -- MAGIC
--- MAGIC **What we say: what a pipeline is, and the medallion (slides 3-4, about 2 min)**
--- MAGIC - A **pipeline** is the chain of steps that turns raw files into tables you can trust, and runs again by itself when new data arrives.
--- MAGIC - By hand you must handle order, retries, "only new files", duplicates, corrections and checks. Today we *declare* the result and let Lakeflow do it.
--- MAGIC - **Medallion**: **bronze** = the raw rows as they arrived (`bronze.inventory`); **silver** = cleaned and checked, plus the current and history view of each report (`silver.inventory`, `silver.inventory_current`, `silver.inventory_history`); **gold** = business answers (`gold.waste_by_store_day`, `gold.waste_by_product`, `gold.waste_by_supplier`). Gold feeds the dashboards from Session 3.
+-- MAGIC **What we say: before we start, the agenda (slides 4-5, about 1.25 min)**
+-- MAGIC - You need the catalog `workspace` with `bronze`, `silver`, `gold`; the 3 CSV files, notebook `03_Waste_Alert` imported, optionally the dashboard. The pipeline file is the fallback. Every value is in the README table *Values you will need*.
+-- MAGIC - The agenda: upload, build the pipeline with Genie Code, see what we can trust, a corrected report, a job and the live drop, wrap-up.
 -- MAGIC
--- MAGIC **Poll 1 (slide 5, about 1 min):** *"Where are you with Databricks?"* (first time today / tried it / use it at work) and *"SQL or Python?"* (SQL / Python / both / neither yet). Say: today's pipeline is SQL only; the job adds one line of Python.
+-- MAGIC **What we say: what a pipeline is, the story, what we'll build (slides 6-8, about 2.5 min)**
+-- MAGIC - A **pipeline** is the chain of steps that turns raw files into tables you can trust, and runs again by itself when new data arrives. By hand you must handle order, retries, "only new files", duplicates, corrections and checks. Today we *declare* the result and let Lakeflow do it.
+-- MAGIC - New data today: every Bakehouse store sends an evening report per product, **baked, sold, wasted**. Waste is money in the bin. Raw data is messy: a typo in the year, a negative number, a missing product, a store we do not know. And a store **re-sends** yesterday's report, or **voids** one. Which number is true?
+-- MAGIC - What we'll build: **bronze** = the raw rows as they arrived (`bronze.inventory`); **silver** = cleaned and checked, plus the current and history view of each report (`silver.inventory`, `silver.inventory_current`, `silver.inventory_history`); **gold** = business answers (`gold.waste_by_store_day`, `gold.waste_by_product`, `gold.waste_by_supplier`). Then a job that checks gold and acts.
 -- MAGIC
 -- MAGIC ```
 -- MAGIC report_id,franchiseID,report_date,product,baked_units,sold_units,wasted_units,supplierID,submitted_at,operation
@@ -83,24 +84,26 @@
 -- MAGIC %md
 -- MAGIC ## Step 2 · The Lakeflow map (5-10 min)
 -- MAGIC
--- MAGIC **What we do:** slides 6-10 of [slides_outline.md](slides_outline.md).
+-- MAGIC **What we do:** slides 9-13 of [slides_outline.md](slides_outline.md).
 -- MAGIC
--- MAGIC **What we say: the Lakeflow map, Unity Catalog, serverless (slides 6-7, about 2 min)**
+-- MAGIC **What we say: the Lakeflow map (slide 9, about 1 min)**
 -- MAGIC - **Lakeflow Connect** = ingest. The docs: *"Lakeflow Connect offers connectors to ingest data from local files, popular enterprise applications, databases, cloud storage, message buses, and more."* ([ingestion overview](https://docs.databricks.com/aws/en/ingestion/overview)). Today: upload files to a Unity Catalog volume, and Auto Loader (`read_files`) in the pipeline ingests them. For real source systems you use a managed connector (Salesforce, SQL Server, ...); most need credentials or classic compute, so not on Free Edition today.
--- MAGIC - **Lakeflow Spark Declarative Pipelines** (formerly DLT) = transform + data quality.
--- MAGIC - **Lakeflow Jobs** = schedule and orchestrate: the pipeline, and what happens after it.
--- MAGIC - **Unity Catalog** names every table with three levels, `catalog.schema.table`: `workspace.silver.inventory`. Files live in a **volume**, governed like a table: `/Volumes/workspace/bronze/lakeflow_raw/`.
--- MAGIC - **Serverless**: no cluster to set up; compute starts when the pipeline runs and stops when it is done. The first start can take a few minutes.
+-- MAGIC - **Lakeflow Spark Declarative Pipelines** (formerly DLT) = transform + data quality. **Lakeflow Jobs** = schedule and orchestrate: the pipeline, and what happens after it.
 -- MAGIC
--- MAGIC **What we say: the declarative idea (slide 8, about 1 min)**
+-- MAGIC **What we say: the declarative idea and silver expectations (slide 10, about 1.25 min)**
 -- MAGIC - You write *what* each table is (a query), not *how* or *in which order* to build it. The engine reads the `FROM` clauses, draws the graph, and handles order, retries, "only new files" and quality counts.
+-- MAGIC - Silver **expectations**, one line each: warn (keep and count), `DROP ROW` (leave it out and count; bronze still has it), `FAIL UPDATE` (stop the update).
 -- MAGIC - The 76 lines of SQL in `inventory_pipeline.sql` (not counting comments and blank lines) replace the ordering, file tracking, upsert, history and quality-counting code you would otherwise write and test yourself.
 -- MAGIC
--- MAGIC **What we say: streaming table vs materialized view, in plain words (slide 9, about 1.5 min)**
+-- MAGIC **What we say: business rules on gold (slide 11, about 1 min)**
+-- MAGIC - Silver checks single rows; some problems only show in the total. On `gold.waste_by_store_day`, two rules on the aggregate, both **WARN**: `complete_store_day` (`products_reported = 6`) and `plausible_waste_rate` (`waste_rate_pct BETWEEN 0 AND 15`).
+-- MAGIC - Do not give the number yet: we read the real count from the Data quality tab in Step 5, and come back to this slide there.
+-- MAGIC
+-- MAGIC **What we say: streaming table vs materialized view, in plain words (slide 12, about 1.25 min)**
 -- MAGIC - **Streaming table**: each source row processed once. Bronze keeps every source row, with CSV column types inferred; no quality filtering yet. It reads only files it has not seen yet (its checkpoint remembers); a full refresh replays all files. Bronze and silver.
 -- MAGIC - **Materialized view**: a result over all current data, up to date as of its last refresh. Gold.
 -- MAGIC
--- MAGIC **What we say: the one takeaway (slide 10, about 0.5 min):** read the takeaway line above aloud. Then: "Let's build it."
+-- MAGIC **What we say: the one takeaway (slide 13, about 0.5 min):** read the takeaway line above aloud. Then: "Let's build it." Switch to slide 14.
 -- MAGIC
 -- COMMAND ----------
 
@@ -114,7 +117,7 @@
 -- MAGIC 2. `workspace` → `bronze` → **Create** → **Volume** → name `lakeflow_raw`, **Managed volume** → **Create**. Show its path: `/Volumes/workspace/bronze/lakeflow_raw/`.
 -- MAGIC 3. **+ New → Add or upload data → Upload files to a volume** → `workspace › bronze › lakeflow_raw` → drag `inventory_batch_1.csv` and `inventory_batch_2.csv` → **Upload**. The volume page lists two files, about 50 KB each.
 -- MAGIC
--- MAGIC **What we say** (flash slide F1 while files upload)
+-- MAGIC **What we say** (slide 14, *Hands-on*, while files upload)
 -- MAGIC - The files now sit in a Unity Catalog volume, governed like a table. Every value is in the README table; another catalog name? Replace `workspace` in those values.
 -- MAGIC - No files? The optional notebook 01 has a **catch-up cell** (delete its first line, `%skip`, then **Run** that cell). Keep batch 3: it is the live drop at the end.
 
@@ -131,7 +134,7 @@
 -- MAGIC
 -- MAGIC **Stage 1 · the skeleton (minutes 13-19, about 6 min)**
 -- MAGIC 1. Paste **prompt 1**. Approve its edits; let it **Dry run** and **Run pipeline**. The graph shows 5 nodes, `bronze.inventory` → `silver.inventory` → three gold views; **1160** rows in bronze and in silver (no rules yet).
--- MAGIC 2. While serverless starts, say the **Free Edition tips**: one active pipeline of each type, so build only this one · **Triggered** mode only, never Continuous · a daily compute allowance: pause the job trigger after the session · the first serverless start can take a few minutes, do not stop it · never `DROP SCHEMA` to start over: **Full refresh all** rebuilds only the pipeline's own tables.
+-- MAGIC 2. While serverless starts, show slide 15 and say the **Free Edition tips**: one active pipeline of each type, so build only this one · **Triggered** mode only, never Continuous · a daily compute allowance: pause the job trigger after the session · the first serverless start can take a few minutes, do not stop it · never `DROP SCHEMA` to start over: **Full refresh all** rebuilds only the pipeline's own tables.
 -- MAGIC 3. Point at the file: `STREAM read_files(:source_path, ...)` is Auto Loader; each run reads only files it has not seen. We never wrote the order of the steps: the engine read the `FROM` clauses and drew the graph.
 -- MAGIC
 -- MAGIC **Cut point, minute 19:** stage 1 not green? Select all in the file, paste the whole `pipeline/inventory_pipeline.sql` (**Copy raw file**), and **Run pipeline** (if the graph already shows rows in `silver.inventory`, use **Run pipeline → Full refresh all**, so the rules check them). Walk the rules and the CDC part in the file while it runs, then go to Step 5.
@@ -159,7 +162,8 @@
 -- MAGIC
 -- MAGIC **Then the gold business rules (about 3 min)**
 -- MAGIC 3. Click `gold.waste_by_store_day` → **Data quality** tab: `complete_store_day` **4** failed of 193, `plausible_waste_rate` **0**.
--- MAGIC 4. SQL editor: run **Q2**: the **4** incomplete store-days, all 23 Nov.
+-- MAGIC 4. Switch back to slide 11 (*Business rules on gold*): now with the real count, **4**.
+-- MAGIC 5. SQL editor: run **Q2**: the **4** incomplete store-days, all 23 Nov.
 -- MAGIC
 -- MAGIC **Q1 (optional, if there is time) · rows per layer, and the rows silver left out.** Expected: `1160 · 1156 · 1150 · 1155`, then 4 rows: `R000035` wasted more than baked · `R000124` negative sold · `R000578` no product · `R001155` report date 2062.
 -- MAGIC ```sql
@@ -194,7 +198,7 @@
 -- MAGIC
 -- MAGIC **Jump to:** the SQL editor: Q3
 -- MAGIC
--- MAGIC **What we do:** run **Q3**, the Tokyo Treats correction only: current (SCD Type 1) has **1** row, wasted **7**; history (SCD Type 2) has **2** versions, wasted 2 then 7. The void and the gold effect are self-study (optional notebook 02, Part 3c-3d).
+-- MAGIC **What we do:** show slide 16 (*Tokyo Treats*), then run **Q3**, the Tokyo Treats correction only: current (SCD Type 1) has **1** row, wasted **7**; history (SCD Type 2) has **2** versions, wasted 2 then 7. The void and the gold effect are self-study (optional notebook 02, Part 3c-3d).
 -- MAGIC
 -- MAGIC **Q3 · one report, current vs history.** Expected after batches 1 + 2: `current` R001156 wasted 7 · `history` R000295 wasted 2 (closed 2026-11-25 09:15:00) and R001156 wasted 7 (open). After batch 3: current R001449 wasted 5, history 3 versions.
 -- MAGIC ```sql
@@ -250,7 +254,7 @@
 -- MAGIC
 -- MAGIC **What we say, while it runs (about 1 min)**
 -- MAGIC - **Declarative for the tables, code for the rest, and the job orchestrates both and decides what happens next.**
--- MAGIC - Look at the graph (flash slide F2): the whole pipeline, bronze to gold with quality rules and AUTO CDC, is **one box** and 76 lines of SQL. In the code-first Job (`code-first-job/`) the same tables need **5 hand-wired tasks** and 248 lines (299 with the job definition). Here the other boxes are not plumbing: they are business logic: *after* the data is trusted, check it, and act.
+-- MAGIC - Look at the graph (slide 17, *The Job*): the whole pipeline, bronze to gold with quality rules and AUTO CDC, is **one box** and 76 lines of SQL. In the code-first Job (`code-first-job/`) the same tables need **5 hand-wired tasks** and 248 lines (299 with the job definition). Here the other boxes are not plumbing: they are business logic: *after* the data is trusted, check it, and act.
 -- MAGIC - A **task value** is a small result one task hands to the next (`alert_count`). The **If/else** task reads it and picks a branch. No alerts? Nothing more runs, and the job is still green: no alert is not an error.
 -- MAGIC - The alert writes to its own table, never to a pipeline table. The pipeline owns its tables; everything else lives next to them.
 -- MAGIC - Same pipeline, now on a trigger, with an email if anything fails. Triggered mode: it runs, finishes and stops. On Free Edition never use Continuous.
@@ -267,7 +271,7 @@
 -- MAGIC
 -- MAGIC **Jump to:** README, *Additional practice* (the homework lives in the optional notebook 02, Part 5)
 -- MAGIC
--- MAGIC **What we say** (flash slide F3, the takeaway and next steps)
+-- MAGIC **What we say** (slide 18, *Takeaway and next steps*; then slide 19, *Join the next session*, with the QR code to the series registration page; slide 20, the end card, during Q&A)
 -- MAGIC - The takeaway: streaming table or materialized view? Declare it, add the quality rules, let Lakeflow run it, and let a job orchestrate it and decide what happens next.
 -- MAGIC - Homework (about 30 min): add a `known_supplier` rule and see why a new rule needs a full refresh to check old rows; build `gold.sell_through_by_city`; count the corrected reports in the history table. Expected numbers are in the optional notebook 02, which also re-checks every number of today.
 -- MAGIC - Pause the job trigger after the session to save your daily compute allowance.
