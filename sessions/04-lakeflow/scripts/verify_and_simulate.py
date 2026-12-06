@@ -82,7 +82,7 @@ check(find_02 == find_03, "find-catalog cell is identical in notebook 02 and 03_
 for f in ["README.md", "01_Setup_and_Catch_Up.sql", "02_Explore_Schedule_and_Homework.sql", "03_Waste_Alert.sql",
           "04_lakeflow_waste_dashboard.lvdash.json", "pipeline/inventory_pipeline.sql", "Instructor/00_Lesson_Walkthrough.sql",
           "Instructor/homework_SOLUTION.sql", "Instructor/inventory_job.yaml", "Instructor/slides_outline.md",
-          "code-first-job/README.md"]:
+          "Instructor/genie_code_prompts.md", "code-first-job/README.md"]:
     text = open(os.path.join(SESSION, f), encoding="utf-8").read()
     check("github.com/omriaf" not in text and "raw.githubusercontent" not in text,
           f"{f} has no branch-bound GitHub links")
@@ -454,6 +454,65 @@ _gold_docs = {
 _missing = [f"{f}: {t}" for f, ts in _gold_docs.items() for t in ts if t not in open(os.path.join(SESSION, f), encoding="utf-8").read()]
 check(not _missing and len(EXPECTED_GOLD[2]) == 4 and len(EXPECTED_GOLD[3]) == 3,
       f"gold rule counts 4 / 3 / 0 are stated in the README, notebook 02, the walkthrough and the homework solution: {_missing or 'ok'}")
+
+# Genie Code prompts (Instructor/genie_code_prompts.md) ------------------------------------------
+# Each stage's "paste this" SQL must be the reference file at that stage: stage 1 = no CDC, no expectations, gold reads
+# silver.inventory; stage 2 = stage 1 + the expectations; stage 3 = the reference file itself.
+def pipeline_statements(text):
+    code, out, cur = [l for l in text.splitlines() if l.strip() and not l.strip().startswith("--")], [], []
+    for l in code:
+        cur.append(l)
+        if l.rstrip().endswith(";"):
+            out.append("\n".join(cur))
+            cur = []
+    return out
+
+
+def stage_sql(n):
+    sts = pipeline_statements(pipeline_sql)
+    if n == 3:
+        return sts
+    sts = [x.replace("silver.inventory_current", "silver.inventory") for x in sts
+           if not re.search(r"inventory_current\b|inventory_history|AUTO CDC", x.split("AS SELECT")[0])]
+    return [re.sub(r" \(\n  CONSTRAINT .*?\n\)\n", "\n", x, flags=re.S) for x in sts] if n == 1 else sts
+
+
+GENIE = open(os.path.join(SESSION, "Instructor", "genie_code_prompts.md"), encoding="utf-8").read()
+_blocks = re.findall(r"```sql\n(.*?)\n```", GENIE, re.S)
+check(len(_blocks) == 3 and _blocks[0] == "\n\n".join(stage_sql(1))
+      and all(x in stage_sql(2) for x in _blocks[1].split("\n\n")) and len(_blocks[1].split("\n\n")) == 2
+      and all(x in stage_sql(3) for x in _blocks[2].split("\n\n")) and len(_blocks[2].split("\n\n")) == 4,
+      "genie_code_prompts.md: the 'paste this' SQL of stages 1-3 is the reference pipeline at that stage, statement by statement")
+
+
+def stage_gold(silver_rows):
+    out = defaultdict(lambda: dict(baked_units=0, wasted_units=0, products=set()))
+    for r in silver_rows:
+        d = out[(r["franchiseID"], r["report_date"])]
+        d["baked_units"] += r["baked_units"]; d["wasted_units"] += r["wasted_units"]
+        if r["product"] is not None:  # COUNT(DISTINCT product) ignores NULL
+            d["products"].add(r["product"])
+    inc = sum(len(d["products"]) != 6 for d in out.values())
+    rate = [rnd(100 * d["wasted_units"] / d["baked_units"]) for d in out.values()]
+    return len(out), inc, sum(not 0 <= x <= 15 for x in rate), max(rate), len({r["product"] for r in silver_rows})
+
+
+_b12 = [r for r in allrows if r["batch"] <= 2]
+_s2 = [r for r in _b12 if all(p(r) for p, a in RULES.values() if a == "drop")]
+st1, st2 = stage_gold(_b12), stage_gold(_s2)
+print(f"\nGenie Code stages (batches 1 + 2): stage 1 silver={len(_b12)} store-days={st1[0]} products={st1[4]} "
+      f"(if the gold rules ran on it: incomplete={st1[1]} rate>15={st1[2]} max={st1[3]}) · stage 2 after full refresh: "
+      f"silver={len(_s2)} store-days={st2[0]} products={st2[4]} incomplete={st2[1]} rate>15={st2[2]}")
+check((len(_b12), st1[0], st1[4], st1[1], st1[2], st1[3]) == (1160, 194, 7, 2, 1, 18.7)
+      and (len(_s2), st2[0], st2[4], st2[1], st2[2]) == (1156, 193, 6, 3, 0)
+      and gold_failed(2)[0]["complete_store_day"] and len(gold_failed(2)[0]["complete_store_day"]) == 4,
+      "Genie Code stages: 1160 / 194 / 7 · without full refresh 2 + 1 (18.7 %) · after full refresh 1156 / 193 / 6, "
+      "complete_store_day 3 · stage 3 complete_store_day 4")
+_gtexts = ["**1160** in `bronze.inventory` and **1160** in `silver.inventory`", "has **194** rows", "`gold.waste_by_product` **7**",
+           "**1156** rows (4 dropped). `gold.waste_by_store_day` **193**, `gold.waste_by_product` **6**",
+           "`complete_store_day` **3** failed", "`complete_store_day` **2**", "`plausible_waste_rate` **1**", "**18.7 %**",
+           "`silver.inventory_current` **1150**, `silver.inventory_history` **1155**", "`complete_store_day` **4**"]
+check(all(t in GENIE for t in _gtexts), f"genie_code_prompts.md states the stage numbers: {[t for t in _gtexts if t not in GENIE] or 'ok'}")
 
 # Waste alert job task (03_Waste_Alert.sql) ---------------------------------------------------
 # The task flags store-days of gold.waste_by_store_day with waste_rate_pct > threshold (the MV's value, rounded to

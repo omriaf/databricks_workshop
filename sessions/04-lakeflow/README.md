@@ -142,6 +142,7 @@ Each task shows the expected numbers. Try it yourself first.
 You can ignore these files as an attendee.
 
 - [Instructor/00_Lesson_Walkthrough.sql](Instructor/00_Lesson_Walkthrough.sql): the timed lesson flow, what to click and what to say, and the presenter checklist (including how to reset safely: Full refresh, or drop only the pipeline's 7 tables; never a schema).
+- [Instructor/genie_code_prompts.md](Instructor/genie_code_prompts.md): three prepared Genie Code prompts that build this pipeline step by step in the Lakeflow Pipelines Editor, each with the reference SQL to paste if the result differs.
 - [Instructor/slides_outline.md](Instructor/slides_outline.md): the 10-minute slide outline for the opening (Steps 1-2) and three flash slides used later, with speaker notes.
 - [Instructor/homework_SOLUTION.sql](Instructor/homework_SOLUTION.sql): homework answers and SQL.
 - [Instructor/inventory_job.yaml](Instructor/inventory_job.yaml): the four-task job `lakeflow_inventory_job` (checklist step 9), as a bundle resource (reference only; attendees use the UI).
