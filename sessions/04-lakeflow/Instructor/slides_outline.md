@@ -54,7 +54,7 @@ Removed from the earlier outline: *Poll 1* (for time; the closing poll in Step 8
 *Speaker note:* Leave this up for a moment; it is the slide people screenshot.
 
 ### Slide 5 · Agenda
-- Slides (10 min) → upload → build the pipeline with Genie Code → see what we can trust → a corrected report → a job and the live drop → wrap-up.
+- Slides (10 min) → upload → build the pipeline (Genie Code live on screen; attendees paste the SQL file from the README) → see what we can trust → a corrected report → a job and the live drop → wrap-up.
 
 ### Slide 6 · What is a pipeline?
 - A chain of steps that turns raw files into tables you can trust.

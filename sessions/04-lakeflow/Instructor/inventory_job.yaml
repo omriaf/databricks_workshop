@@ -43,6 +43,12 @@ resources:
         Session 4: run the inventory pipeline when a file arrives, then flag store-days with a high waste rate,
         and refresh the waste dashboard only if there are alerts.
 
+      # The UI defaults for a new job: one run at a time, and a run that starts while another is active waits in the
+      # queue instead of being skipped (so a file-arrival run after a manual Run now queues behind it).
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+
       # Paused here; the attendee steps leave it unpaused during the session. Pause it after the session.
       trigger:
         pause_status: PAUSED
