@@ -271,7 +271,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC
 -- MAGIC The next cell starts with `%skip`, so **Run all** never drops batch 3 before your pipeline exists.
 -- MAGIC
--- MAGIC If the next cell says *run the catch-up cell first*: you used the catch-up cell in Part B earlier, but the notebook has restarted since. Click **Run** on the catch-up cell again (it skips files that are already there), then run the next cell again. Uploaded batches 1 and 2 yourself? Then upload batch 3 the same way; do not use the catch-up cell.
+-- MAGIC If the next cell says *run the catch-up cell first*: you used the catch-up cell in Part B earlier, but the notebook has restarted since. In the catch-up cell, delete the first line `%skip` (if it is still there) and click **Run** on that cell (it skips files that are already there). Then run the next cell again. Uploaded batches 1 and 2 yourself? Then upload batch 3 the same way; do not use the catch-up cell.
 
 -- COMMAND ----------
 
@@ -281,5 +281,5 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC try:
 -- MAGIC     write_files(["inventory_batch_3.csv"])
 -- MAGIC except NameError:
--- MAGIC     print("Run the catch-up cell in Part B first, then run this cell again. "
+-- MAGIC     print("In the catch-up cell (Part B), delete the first line %skip and click Run. Then run this cell again. "
 -- MAGIC           "Uploaded batches 1 and 2 yourself? Upload inventory_batch_3.csv the same way instead.")

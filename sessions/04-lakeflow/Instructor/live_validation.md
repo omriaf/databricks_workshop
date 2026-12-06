@@ -171,3 +171,13 @@ jobs `lakeflow_inventory_job` (159304634550902, trigger PAUSED, threshold 7.0) a
 (100692901068668, trigger PAUSED), dashboard `04_lakeflow_waste_dashboard` (published), the 7 pipeline tables,
 `gold.waste_alerts` (2 rows), volume `bronze.lakeflow_raw` (3 files), the 10 `_code_first` objects, and the notebooks
 under `/Workspace/Users/uriel.berdugo@databricks.com/lakeflow/` and `.../lakeflow_code_first/`.
+
+## 6 December 2026 · `%skip`
+
+Since this change, the catch-up cell (Part B) and the live-drop cell (Part D) of notebook 01 start with `%skip`, so
+**Run all**, and a one-off job run of the notebook, skip both. The entries above that say notebook 01 run as a whole
+wrote batch 3 (1 December, "Notebook 01, run as a whole"; 2 December, "Notebook 01, one-off run as a whole, **empty**
+volume"; and the two notes "A one-off notebook run executes every cell") describe the notebook before `%skip`. To
+re-validate the empty-volume catch-up or batch 3 from the notebook, delete the `%skip` line of that cell first (for a
+one-off job run: in the imported copy). Tested on serverless with a scratch notebook: `%skip` then `%python` skips the cell
+and the next cell runs; `%python` then `%skip` fails with `UsageError: Line magic function %skip not found`.
