@@ -45,7 +45,7 @@ Before you start, run notebook `01_Setup_and_Catch_Up` Parts A and B, so the raw
 6. In the job's right-hand panel: under **Parameters** add `catalog` = `workspace` (change it if your catalog has another name; this one value reaches every notebook's `catalog` box). Under **Job notifications** add your email for **Failure**. Under **Advanced settings**, keep **Maximum concurrent runs** at 1.
 7. Optional: **Add trigger → File arrival**, storage location `/Volumes/workspace/bronze/lakeflow_raw/` (use your catalog name instead of `workspace` if it differs). Pause it after the session.
 
-**3 · Run it.** Click **Run now**. Open the run to see the five tasks turn green one by one. Then upload `inventory_batch_3.csv` (or run the catch-up cell for batch 3 in notebook 01) and run the job again.
+**3 · Run it.** Click **Run now**. Open the run to see the five tasks turn green one by one. Then upload `inventory_batch_3.csv` (or use the live-drop cell in notebook 01, Part D: delete its first line, `%skip`, then click **Run** on that cell) and run the job again.
 
 **4 · Start over.** Open `99_reset`, set `confirm` to `yes`, and run it. It drops the `_code_first` objects only (never a schema); the next job run reads every file again.
 

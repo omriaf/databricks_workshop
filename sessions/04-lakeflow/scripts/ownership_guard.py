@@ -270,8 +270,36 @@ def python_writes(source):
     return [(k, op, str(t) if not isinstance(t, str) else t, line) for k, op, t, line in w.writes]
 
 
+def skip_cells(path):
+    """The cells of a Databricks SQL notebook that start with %skip: [(cell_index, first_code_line)].
+    %skip only works as the very first line of a cell (tested on serverless: `%python` then `%skip` fails with
+    "UsageError: Line magic function `%skip` not found"), so a %skip anywhere else raises ValueError."""
+    found, cell, seen, skipped = [], 0, False, False
+    for n, raw in enumerate(open(path, encoding="utf-8").read().splitlines(), 1):
+        line = raw.rstrip()
+        if line.startswith("-- COMMAND"):
+            cell, seen, skipped = cell + 1, False, False
+            continue
+        if not line.strip() or line.startswith("-- Databricks notebook source"):
+            continue
+        body = line[len("-- MAGIC "):].strip() if line.startswith("-- MAGIC ") else None
+        if body == "%skip":
+            if seen:
+                raise ValueError(f"{path}:{n}: %skip must be the first line of its cell")
+            seen = skipped = True
+            continue
+        if not seen or skipped:
+            if skipped:
+                found.append((cell, body if body is not None else line))
+            seen, skipped = True, False
+    return found
+
+
 def sql_notebook_python(path):
-    """The %python cells of a Databricks SQL notebook, in order, as one module (cells share state)."""
+    """The %python cells of a Databricks SQL notebook, in order, as one module (cells share state).
+    A cell that starts with %skip (then %python) is included: Run all passes over it, but an attendee un-skips
+    it by deleting that line, so it is guarded like any other cell. skip_cells() rejects a misplaced %skip."""
+    skip_cells(path)
     out, in_py = [], False
     for raw in open(path, encoding="utf-8").read().splitlines():
         line = raw.rstrip()
@@ -280,7 +308,9 @@ def sql_notebook_python(path):
             out.append("")
         elif line.startswith("-- MAGIC"):
             body = line[len("-- MAGIC "):] if line.startswith("-- MAGIC ") else ""
-            if body.strip() == "%python":
+            if body.strip() == "%skip" and not in_py:
+                out.append("")  # the cell's language line follows
+            elif body.strip() == "%python":
                 in_py = True
                 out.append("")
             else:
