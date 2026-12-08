@@ -1,6 +1,7 @@
-# Session 4 · the job from notebook 02, Part 4, as a Declarative Automation Bundles (DABs) resource.
+# Session 4 · the job from the README checklist, step 9, as a Declarative Automation Bundles (DABs) resource.
 #
-# Presenter reference only. Attendees build this job in the UI (notebook 02, Part 4); this file is not for pasting
+# Presenter reference only. Attendees build this job in the UI (README checklist step 9; the optional notebook 02,
+# Part 4, has the same steps in more detail); this file is not for pasting
 # into the Jobs UI. It records exactly what the UI steps create: four tasks, a file-arrival trigger, a failure email.
 #
 #   run_pipeline ─▶ waste_alert ─▶ check_alerts ──true──▶ refresh_dashboard
@@ -22,7 +23,7 @@ variables:
     description: The Unity Catalog catalog that holds the bronze / silver / gold schemas (usually workspace). Used only for the trigger path.
     default: workspace
   pipeline_id:
-    description: The pipeline built in notebook 01, Part C.
+    description: The pipeline lakeflow_inventory, built in the UI (Session 4 README, checklist steps 4-7).
     lookup:
       pipeline: lakeflow_inventory
   dashboard_id:
@@ -41,6 +42,12 @@ resources:
       description: >-
         Session 4: run the inventory pipeline when a file arrives, then flag store-days with a high waste rate,
         and refresh the waste dashboard only if there are alerts.
+
+      # The UI defaults for a new job: one run at a time, and a run that starts while another is active waits in the
+      # queue instead of being skipped (so a file-arrival run after a manual Run now queues behind it).
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
 
       # Paused here; the attendee steps leave it unpaused during the session. Pause it after the session.
       trigger:

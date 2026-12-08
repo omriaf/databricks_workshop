@@ -1,8 +1,10 @@
 -- Databricks notebook source
 -- MAGIC %md
--- MAGIC # Session 4 · Setup, catch-up and build the pipeline
+-- MAGIC # Session 4 · Setup, catch-up and build the pipeline (OPTIONAL helper)
 -- MAGIC
 -- MAGIC **From Raw to Trusted · 15 December 2026**
+-- MAGIC
+-- MAGIC > **Optional helper. The session does not need this notebook.** The live path is the UI checklist in the Session 4 README (create the volume, upload the files, build the pipeline, all in the UI, with the fixed values from its *Values you will need* table). Use this notebook only if you want help: a `catalog` box for a catalog not named `workspace`, a **Your paths** cell that prints every value, the **catch-up** cell if you could not download the files, and the **live-drop** cell.
 -- MAGIC
 -- MAGIC Bakehouse stores send a report every evening: for each product, how many units they **baked**, **sold** and **wasted**.
 -- MAGIC Sometimes a store finds a mistake and sends a **corrected** report for an earlier day. Sometimes it **voids** a report.
@@ -13,7 +15,7 @@
 -- MAGIC | A | Make sure the schemas `bronze`, `silver` and `gold` exist; create the volume `bronze.lakeflow_raw` and the empty alert table `gold.waste_alerts` | 1 min |
 -- MAGIC | B | Upload `inventory_batch_1.csv` and `inventory_batch_2.csv` to the volume (or use the catch-up cell) | 2 min |
 -- MAGIC | C | Build and run the pipeline from `inventory_pipeline.sql` | 10 min |
--- MAGIC | D | The live drop: add `inventory_batch_3.csv`; the job (notebook 02, Part 4) runs the pipeline again | 3 min |
+-- MAGIC | D | The live drop: add `inventory_batch_3.csv`; the job (README checklist step 9) runs the pipeline again | 3 min |
 -- MAGIC
 -- MAGIC **Compute:** select **Serverless** at the top right of this notebook. Some cells use Python, so a SQL warehouse is not enough here.
 -- MAGIC
@@ -66,7 +68,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 
 -- MAGIC %md
 -- MAGIC ### Your paths
--- MAGIC The next cell prints every value you need today, for **your** catalog. Keep its output open: you copy from it in Parts B and C, and for the job in notebook 02.
+-- MAGIC The next cell prints every value you need today, for **your** catalog. Keep its output open: you copy from it in Parts B and C, and for the job (README checklist step 9; the same values as the README table *Values you will need*, for your catalog).
 
 -- COMMAND ----------
 
@@ -226,7 +228,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC 1. Click **+ New → ETL pipeline** (or **Jobs & Pipelines → Create → ETL pipeline**). The **Lakeflow Pipelines Editor** opens.
 -- MAGIC 2. Name it `lakeflow_inventory`. Set the default **catalog** and **schema** to the values in **Your paths** (usually `workspace` and `silver`). The pipeline file names a schema for every table (`bronze.inventory`, `silver.inventory_current`, `gold.waste_by_store_day`, ...), so one pipeline writes into all three schemas.
 -- MAGIC 3. Start with an **empty file** and choose **SQL**.
--- MAGIC 4. Go to the GitHub tab you opened from the Session 4 guide (README, step 5): `pipeline/inventory_pipeline.sql`. Click **Copy raw file** and paste it into the empty file. Do not change anything in it.
+-- MAGIC 4. Go to the GitHub tab you opened from the Session 4 guide (README, *Before the workshop*, step 4): `pipeline/inventory_pipeline.sql`. Click **Copy raw file** and paste it into the empty file. Do not change anything in it.
 -- MAGIC 5. Open the pipeline **Settings**. In the **Parameters** section click **Edit** and add one parameter, then click **Save**:
 -- MAGIC    - Key: `source_path`
 -- MAGIC    - Value: copy *Pipeline parameter value* from **Your paths** (usually `/Volumes/workspace/bronze/lakeflow_raw/`)
@@ -264,7 +266,7 @@ COMMENT 'Added in Session 4. Store-days whose waste rate was above the alert thr
 -- MAGIC `inventory_batch_3.csv` has one new day of reports, plus three corrections for earlier days.
 -- MAGIC
 -- MAGIC 1. Upload `inventory_batch_3.csv` to the same volume (**+ New → Add or upload data → Upload files to a volume**), **or** use the next cell: **delete its first line, `%skip`**, then click **Run** on that cell. Do this only after your pipeline (Part C) has run once: the point is to watch the new file arrive.
--- MAGIC 2. **The job runs it.** If you built the job in notebook 02, Part 4, with the **file-arrival** trigger, wait: it starts by itself within a few minutes. No trigger, or the trigger is paused? Open the job and click **Run now**. The job runs the pipeline, then the alert, the If/else and the dashboard refresh.
+-- MAGIC 2. **The job runs it.** If you built the job (README checklist step 9, or notebook 02, Part 4) with the **file-arrival** trigger, wait: it starts by itself within a few minutes. No trigger, or the trigger is paused? Open the job and click **Run now**. The job runs the pipeline, then the alert, the If/else and the dashboard refresh.
 -- MAGIC    - Only if you did **not** build the job: go back to the pipeline and click **Run pipeline** instead.
 -- MAGIC    - Do not do both. A pipeline runs one update at a time, so a **Run pipeline** click while the job is running does not give you a second, parallel update: it can make the job's pipeline task or your click fail. And an update you start by hand does not run the job's alert tasks.
 -- MAGIC 3. Look at the pipeline graph (in the job run, click the pipeline task, or open the pipeline): `bronze.inventory` reads **only the new file** (291 rows), not all three. That is what a streaming table does.

@@ -1,13 +1,15 @@
 -- Databricks notebook source
 -- MAGIC %md
--- MAGIC # Session 4 · Explore the results, schedule the pipeline, homework
+-- MAGIC # Session 4 · Explore the results, schedule the pipeline, homework (OPTIONAL helper)
 -- MAGIC
--- MAGIC Run this notebook **after** your pipeline `lakeflow_inventory` has finished one green run (see **01_Setup_and_Catch_Up**, Part C).
+-- MAGIC > **Optional helper. The session does not need this notebook.** In the session you check the results in the pipeline graph, its **Data quality** tab, and the job run (Session 4 README, checklist steps 8-11). Use this notebook afterwards to explore and verify every number, for the job steps in detail, and for the homework.
+-- MAGIC
+-- MAGIC Run this notebook **after** your pipeline `lakeflow_inventory` has finished one green run (README checklist step 7).
 -- MAGIC
 -- MAGIC | Part | What you do |
 -- MAGIC | --- | --- |
 -- MAGIC | 1 | Follow the rows from raw to trusted: bronze → silver → current → history → gold |
--- MAGIC | 2 | See the data quality numbers |
+-- MAGIC | 2 | See the data quality numbers: row rules in silver, business rules in gold |
 -- MAGIC | 3 | A corrected report: SCD Type 1 shows the fix, SCD Type 2 keeps the audit trail |
 -- MAGIC | 4 | Orchestrate with Lakeflow Jobs: the pipeline, a waste alert, an If/else decision and a dashboard refresh |
 -- MAGIC | 5 | Homework (about 30 minutes) |
@@ -55,10 +57,10 @@
 -- MAGIC         with_volume = [c for c in all_catalogs if _has_raw_volume(c)]
 -- MAGIC         if with_volume:
 -- MAGIC             raise Exception(f"Catalog '{with_volume[0]}' has the volume bronze.lakeflow_raw but no table "
--- MAGIC                             "silver.inventory_current yet. Run the pipeline first (notebook 01, Part C), "
+-- MAGIC                             "silver.inventory_current yet. Run the pipeline lakeflow_inventory first (README step 7), "
 -- MAGIC                             "then run this cell again.")
 -- MAGIC         raise Exception("No catalog has the table silver.inventory_current yet. "
--- MAGIC                         "Run notebook 01 and the pipeline first, then run this cell again.")
+-- MAGIC                         "Create and run the pipeline lakeflow_inventory first (README steps 2-7), then run this cell again.")
 -- MAGIC
 -- MAGIC # Only the catalog is set. Every query below names its schema: bronze., silver. or gold.
 -- MAGIC spark.sql("USE CATALOG IDENTIFIER(:c)", args={"c": catalog})
@@ -149,12 +151,14 @@ SELECT * FROM gold.waste_by_supplier ORDER BY waste_rate_pct DESC;
 -- MAGIC %md
 -- MAGIC ## Part 2 · Data quality numbers
 -- MAGIC
--- MAGIC **In the UI:** open the pipeline, click `silver.inventory` in the graph, then open the **Data quality** tab.
+-- MAGIC **In the UI:** open the pipeline, click `silver.inventory` in the graph, then open the **Data quality** tab. Do the same for `gold.waste_by_store_day`.
 -- MAGIC
--- MAGIC **In SQL:** every run writes an **event log**. The query below reads the expectation results from it, one row per run and rule.
+-- MAGIC **In SQL:** every run writes an **event log**. The query below reads the expectation results from it, one row per run, table and rule.
 -- MAGIC Only the owner of the pipeline can read its event log, so run it in your own workspace.
 -- MAGIC
--- MAGIC Expected `failed_records` for the **first run**: `counts_add_up` **2**, and **1** each for `has_product`, `non_negative_counts`, `waste_within_baked`, `not_in_future` and `known_store`. The batch 3 run: **0** for every rule.
+-- MAGIC Expected `failed_records` for `silver.inventory`, **first run**: `counts_add_up` **2**, and **1** each for `has_product`, `non_negative_counts`, `waste_within_baked`, `not_in_future` and `known_store`. The batch 3 run: **0** for every rule (a streaming table checks only the new rows).
+-- MAGIC
+-- MAGIC Expected for `gold.waste_by_store_day` (two business rules on the aggregate, both warn): `complete_store_day` **4** failed of 193 store-days in the first run, **3** of 241 in the batch 3 run; `plausible_waste_rate` **0** in both. Unlike silver, these rules check the gold result, every store-day, not only the new rows. The batch 3 numbers assume the view was recomputed in full; if that update refreshed it incrementally, it may count only the store-days that changed. Query 2b always lists every incomplete store-day. (The docs differ here: the [CREATE MATERIALIZED VIEW](https://docs.databricks.com/aws/en/ldp/developer/ldp-sql-ref-create-materialized-view) page says a view with expectations is fully refreshed on each update, the [incremental refresh](https://docs.databricks.com/aws/en/ldp/incremental-refresh) page says warn expectations can refresh incrementally.)
 -- MAGIC
 -- MAGIC Metrics exist for warn and DROP ROW rules. With a FAIL UPDATE rule, the first bad row fails that table's flow and the pipeline update fails; flows that do not depend on it may still finish. FAIL UPDATE records no metrics.
 
@@ -162,6 +166,7 @@ SELECT * FROM gold.waste_by_supplier ORDER BY waste_rate_pct DESC;
 
 SELECT update_id,
        MIN(event_time)        AS run_time,
+       e.dataset              AS dataset,
        e.name                 AS expectation,
        SUM(e.passed_records)  AS passed_records,
        SUM(e.failed_records)  AS failed_records
@@ -173,8 +178,25 @@ FROM (
   FROM event_log(TABLE(silver.inventory))
   WHERE event_type = 'flow_progress'
 )
-GROUP BY update_id, e.name
-ORDER BY run_time, expectation;
+GROUP BY update_id, e.dataset, e.name
+ORDER BY run_time, dataset, expectation;
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### 2b · Which store-days broke the gold rule `complete_store_day`?
+-- MAGIC A store-day should report all 6 products. Expected, first run: **4 rows**, all on 23 November:
+-- MAGIC Floured Fantasies (`3000005`, 5: its Pearly Pies row was dropped by `waste_within_baked`) · Kyoto Kravings (`3000007`, 5: its Outback Oatmeal report was **voided**, so CDC removed it) · Sapporo Sweets (`3000020`, 5: its Tokyo Tidbits row was dropped by `non_negative_counts`) · *Unknown store* (`3000048`, 1).
+-- MAGIC After batch 3: **3 rows**. Sapporo Sweets is complete again: batch 3 re-sent its Tokyo Tidbits report with correct numbers.
+-- MAGIC
+-- MAGIC A row rule in silver cannot see this: each of these rows is fine (or gone). Only the aggregate shows that a store-day is incomplete. The rule warns, so the store-days stay in gold and are counted.
+
+-- COMMAND ----------
+
+SELECT report_date, franchiseID, store_name, products_reported, baked_units, wasted_units, waste_rate_pct
+FROM gold.waste_by_store_day
+WHERE products_reported <> 6
+ORDER BY report_date, franchiseID;
 
 -- COMMAND ----------
 
@@ -253,7 +275,7 @@ LIMIT 5;
 -- MAGIC A **job** runs tasks for you on a trigger, in the order you set. The pipeline builds the trusted tables; the job decides what happens next.
 -- MAGIC **Declarative for the tables, code for the rest, and the job orchestrates both and decides what happens next.**
 -- MAGIC
--- MAGIC Before you start: import **`03_Waste_Alert.sql`** like notebooks 01 and 02 (**Workspace → Import → File**). Optional: import **`04_lakeflow_waste_dashboard.lvdash.json`** the same way, open it, choose your SQL warehouse if it asks, and click **Publish** (the job can only refresh a published dashboard). Its alert widgets show **0** and no rows until the alert task has run once (notebook 01, Part A, created the empty `gold.waste_alerts` table).
+-- MAGIC Before you start: import **`03_Waste_Alert.sql`** (**Workspace → Import → File**). Optional: import **`04_lakeflow_waste_dashboard.lvdash.json`** the same way, open it, choose your SQL warehouse if it asks, and click **Publish** (the job can only refresh a published dashboard). Its alert widgets show an error until the alert task has run once, because that task creates `gold.waste_alerts` (if you ran Part A of the optional notebook 01, the table already exists and the widgets show **0**). The job always runs `waste_alert` before `refresh_dashboard`.
 -- MAGIC
 -- MAGIC **Catalog not `workspace`? One step for the dashboard:** the dashboard does not use the catalog this notebook found. Open the dashboard → **Data** tab → for **each of its 3 datasets**, choose your catalog in the **catalog** drop-down above the query (keep the query as it is: it names only `gold.<table>`, so the drop-down sets the catalog) → **Publish** again.
 -- MAGIC
@@ -275,7 +297,7 @@ LIMIT 5;
 -- MAGIC    - **File arrival**, storage location: the path printed by the cell below (usually `/Volumes/workspace/bronze/lakeflow_raw/`). The job starts when a new file lands. It checks about once a minute.
 -- MAGIC    - **Scheduled**, every day at 06:00, time zone *Asia/Jerusalem*.
 -- MAGIC 7. Under **Job notifications**, add your email address for **Failure**.
--- MAGIC 8. Test it: if you have not done the live drop yet, upload `inventory_batch_3.csv` now (Part D of notebook 01). With the file-arrival trigger, the job starts by itself within a few minutes; with no trigger or a paused one, click **Run now** on the job. Open **Runs** to watch it.
+-- MAGIC 8. Test it: if you have not done the live drop yet, upload `inventory_batch_3.csv` to the volume now (README checklist step 10). With the file-arrival trigger, the job starts by itself within a few minutes; with no trigger or a paused one, click **Run now** on the job. Open **Runs** to watch it.
 -- MAGIC    - From now on, let the **job** run the pipeline: do not also click **Run pipeline** in the pipeline editor. A pipeline runs one update at a time, so a second start while the job runs can make one of them fail, and a manual update does not run the alert, the If/else or the dashboard refresh. Use **Run pipeline** only if you skipped the job.
 -- MAGIC
 -- MAGIC **The job graph, in words:** four boxes in a line. `run_pipeline` → `waste_alert` → `check_alerts`, and from `check_alerts` a **true** arrow to `refresh_dashboard`. The **false** side has no task: if there are no alerts, nothing more runs and the job still ends green.

@@ -2,10 +2,10 @@
 -- MAGIC %md
 -- MAGIC # Session 4 · Waste alert: a job task that runs after the pipeline
 -- MAGIC
--- MAGIC The pipeline builds the trusted tables. This small notebook is the **next task** in the job `lakeflow_inventory_job` (notebook 02, Part 4): it runs only after the pipeline task is green.
+-- MAGIC The pipeline builds the trusted tables. This small notebook is the **next task** in the job `lakeflow_inventory_job` (Session 4 README, checklist step 9): it runs only after the pipeline task is green. It is not a helper: the job needs it.
 -- MAGIC
 -- MAGIC 1. It reads the gold materialized view `gold.waste_by_store_day` and finds the store-days whose waste rate is **above the threshold** (the `threshold` box, default **7.0** %).
--- MAGIC 2. It adds those rows to its own table, `gold.waste_alerts`, with the time of the run. It never writes to a pipeline table or to any other table in `gold`.
+-- MAGIC 2. It adds those rows to its own table, `gold.waste_alerts`, with the time of the run; the first run creates the table, so nothing has to exist before. It never writes to a pipeline table or to any other table in `gold`.
 -- MAGIC 3. It passes the number of rows to the next job task as the **task value** `alert_count`. The job's *If/else* task reads it.
 -- MAGIC
 -- MAGIC **Expected, threshold 7.0:**
@@ -59,10 +59,10 @@
 -- MAGIC         with_volume = [c for c in all_catalogs if _has_raw_volume(c)]
 -- MAGIC         if with_volume:
 -- MAGIC             raise Exception(f"Catalog '{with_volume[0]}' has the volume bronze.lakeflow_raw but no table "
--- MAGIC                             "silver.inventory_current yet. Run the pipeline first (notebook 01, Part C), "
+-- MAGIC                             "silver.inventory_current yet. Run the pipeline lakeflow_inventory first (README step 7), "
 -- MAGIC                             "then run this cell again.")
 -- MAGIC         raise Exception("No catalog has the table silver.inventory_current yet. "
--- MAGIC                         "Run notebook 01 and the pipeline first, then run this cell again.")
+-- MAGIC                         "Create and run the pipeline lakeflow_inventory first (README steps 2-7), then run this cell again.")
 -- MAGIC
 -- MAGIC # Only the catalog is set. Every query below names its schema: bronze., silver. or gold.
 -- MAGIC spark.sql("USE CATALOG IDENTIFIER(:c)", args={"c": catalog})

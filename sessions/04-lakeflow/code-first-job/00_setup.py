@@ -28,16 +28,17 @@ CURRENT_VIEW = f"{catalog}.silver.inventory_current_code_first"
 
 # MAGIC %md
 # MAGIC ## Check the input exists
-# MAGIC We read the same raw files as the pipeline. Notebook `01_Setup_and_Catch_Up` creates that volume and fills it.
+# MAGIC We read the same raw files as the pipeline: the volume `bronze.lakeflow_raw` you created and filled in the Session 4 README
+# MAGIC (steps 2-3, in the UI). The optional notebook `01_Setup_and_Catch_Up` can do it for you (Parts A and B).
 
 # COMMAND ----------
 
 try:
     files = [f.name for f in dbutils.fs.ls(SOURCE_PATH)]
 except Exception as e:
-    raise RuntimeError(f"{SOURCE_PATH} not found. Run notebook 01_Setup_and_Catch_Up first (Parts A and B).") from e
+    raise RuntimeError(f"{SOURCE_PATH} not found. Create the volume bronze.lakeflow_raw first (README step 2).") from e
 if not files:
-    raise RuntimeError(f"{SOURCE_PATH} is empty. Upload the CSV files (notebook 01, Part B) before running the job.")
+    raise RuntimeError(f"{SOURCE_PATH} is empty. Upload the CSV files (README step 3) before running the job.")
 print(f"{len(files)} file(s) in {SOURCE_PATH}: {files}")
 
 # COMMAND ----------

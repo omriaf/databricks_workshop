@@ -2,7 +2,7 @@
 -- Paste this whole file into ONE pipeline: New → ETL pipeline, named lakeflow_inventory.
 -- Pipeline settings: default catalog = workspace, default schema = silver,
 -- and one parameter (Settings → Parameters): source_path = /Volumes/workspace/bronze/lakeflow_raw/
--- Notebook 01 prints these values for your catalog. Nothing in this file needs editing.
+-- Other catalog name? Replace workspace in these values. Nothing in this file needs editing.
 -- :source_path is a pipeline parameter (named parameter marker); the value comes from pipeline settings.
 -- One pipeline, three schemas: every name below is schema-qualified (bronze. / silver. / gold.) and uses the
 -- pipeline's default catalog. It creates only these 7 tables, next to Session 2's tables, and never changes those.
@@ -72,12 +72,20 @@ STORED AS SCD TYPE 2;
 
 -- GOLD · materialized views: a result over all current data, up to date as of their last refresh.
 -- They read silver.inventory_current, so every correction and void flows through on the next run.
-CREATE OR REFRESH MATERIALIZED VIEW gold.waste_by_store_day
-COMMENT 'Added in Session 4. Units baked, sold and wasted per store and day, with the waste rate in percent.'
+-- Business rules on the aggregate (warn: keep the store-day, count it). Silver checks single rows, only the new ones of
+-- each run; these check the gold result, a whole store-day at a time.
+-- Docs note: the materialized view SQL reference says a view with expectations is fully refreshed on each update; the
+-- incremental refresh page says one with warn expectations can refresh incrementally. Confirm the counts in rehearsal.
+CREATE OR REFRESH MATERIALIZED VIEW gold.waste_by_store_day (
+  CONSTRAINT complete_store_day   EXPECT (products_reported = 6),
+  CONSTRAINT plausible_waste_rate EXPECT (waste_rate_pct BETWEEN 0 AND 15)
+)
+COMMENT 'Added in Session 4. Units baked, sold and wasted per store and day, with the waste rate in percent and how many of the 6 products were reported.'
 AS SELECT c.report_date, c.franchiseID,
   COALESCE(f.name, 'Unknown store') AS store_name, f.city, f.country, f.size,
   SUM(c.baked_units) AS baked_units, SUM(c.sold_units) AS sold_units, SUM(c.wasted_units) AS wasted_units,
-  ROUND(100 * SUM(c.wasted_units) / SUM(c.baked_units), 1) AS waste_rate_pct
+  ROUND(100 * SUM(c.wasted_units) / SUM(c.baked_units), 1) AS waste_rate_pct,
+  COUNT(DISTINCT c.product) AS products_reported
 FROM silver.inventory_current c
 LEFT JOIN samples.bakehouse.sales_franchises f ON c.franchiseID = f.franchiseID
 GROUP BY ALL;
