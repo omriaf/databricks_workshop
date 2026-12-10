@@ -105,7 +105,7 @@ Instead of pasting the GitHub file in steps 4–5, you can let **Genie Code** wr
 Prompt 1:
 
 ```text
-In this pipeline, lakeflow_inventory_genie, build a medallion pipeline in SQL (SQL files only, no Python) from the CSV files in the volume /Volumes/workspace/bronze/lakeflow_raw/, in the catalog workspace: bronze.inventory, a typed silver.inventory, and the gold views gold.waste_by_store_day, gold.waste_by_product and gold.waste_by_supplier with waste_rate_pct (the store-day view also counts products_reported; store and supplier names come from samples.bakehouse).
+Build a medallion pipeline named lakeflow_inventory_genie, in SQL (SQL files only, no Python) from the CSV files in the volume /Volumes/workspace/bronze/lakeflow_raw/, in the catalog workspace: bronze.inventory, a typed silver.inventory, and the gold views gold.waste_by_store_day, gold.waste_by_product and gold.waste_by_supplier with waste_rate_pct (the store-day view also counts products_reported; store and supplier names come from samples.bakehouse).
 ```
 
 Prompt 2:
