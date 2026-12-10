@@ -100,7 +100,7 @@ Instead of pasting the GitHub file in steps 4–5, you can let **Genie Code** wr
 
 **Heads-up:** Genie may name columns differently; the Job alert step (notebook 03) expects the GitHub file's columns. To go all the way to the Job, use the GitHub file.
 
-**+ New → ETL pipeline**, name `lakeflow_inventory_genie`, default catalog `workspace`, default schema `silver` → **Start with an empty file**, **SQL** → open **Genie Code** (sparkle icon). Paste prompts 1–3 at once. Then do step 6 (the `source_path` parameter) and click **Run pipeline** yourself. In the job (step 9), Task 1 is then pipeline `lakeflow_inventory_genie`.
+**+ New → ETL pipeline**, name `lakeflow_inventory_genie`, default catalog `workspace`, default schema `silver` → **Start with an empty file**, **SQL** → open **Genie Code** (sparkle icon). Paste prompts 1–3 at once. Then click **Run pipeline** yourself (the prompts already give the volume path; set the `source_path` parameter of step 6 only if the generated code uses `:source_path`). In the job (step 9), Task 1 is then pipeline `lakeflow_inventory_genie`.
 
 Prompt 1:
 
@@ -161,7 +161,7 @@ bronze.lakeflow_raw ─▶ bronze.inventory ─▶ silver.inventory ─┬─▶
 
 ## Free Edition notes
 
-- **Build exactly one pipeline**, named `lakeflow_inventory`. Free Edition allows one active pipeline of each type. Do not create a second pipeline for practice; edit the one you have.
+- **Build exactly one pipeline**: `lakeflow_inventory` (GitHub file) or `lakeflow_inventory_genie` (Genie Code), not both. Free Edition allows one active pipeline of each type. Do not create a second pipeline for practice; edit the one you have.
 - **Shared schemas.** The lab writes into the shared bronze/silver/gold schemas next to Session 2's tables; it never changes them. One pipeline publishes to all three schemas: its default schema is `silver`, and the SQL file names the schema of every table (`bronze.inventory`, `gold.waste_by_store_day`, ...). Serverless pipelines use the default publishing mode, which *"allows a single pipeline to write to multiple catalogs and schemas"* ([docs](https://docs.databricks.com/aws/en/ldp/migrate-to-dpm)).
 - **Never `DROP SCHEMA` to start over.** To replay the data, use **Run pipeline → Full refresh all**: it rebuilds only the pipeline's own tables. Deleting the pipeline keeps its tables by default ([docs](https://docs.databricks.com/aws/en/ldp/unity-catalog)).
 - **Triggered mode only.** The pipeline runs when you click Run or when the job starts it, then stops. Never switch it to Continuous.
