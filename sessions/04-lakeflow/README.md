@@ -16,7 +16,7 @@ No Python coding knowledge is needed, and no prior pipeline experience. The whol
 2. Download the three data files below: open each file, click **Download raw file**, and save it in one folder. Do not open or change them.
 3. Download notebook 03, the job's alert task, the same way, then in Databricks click **Workspace → Import → File** and import it.
 4. Open the pipeline file below and keep the tab open. In the session you copy its text with **Copy raw file**.
-5. Optional: the dashboard file (you import and publish it in checklist step 9; without it the job has one task less) and the two **optional helper notebooks** 01 and 02 (catch-up, explore and verify, homework). The session does not need them.
+5. Optional: the dashboard file (you import and publish it in checklist step 9; without it the job has one task less) and the **optional notebook 02** (explore and verify, job steps in detail, homework). The session does not need them.
 
 | What | File | How to get it |
 |---|---|---|
@@ -26,8 +26,7 @@ No Python coding knowledge is needed, and no prior pipeline experience. The whol
 | Notebook 03, the job's alert task | [`03_Waste_Alert.sql`](03_Waste_Alert.sql) | open → **Download raw file** → import |
 | Pipeline (copy, no download) | [`pipeline/inventory_pipeline.sql`](pipeline/inventory_pipeline.sql) | open → **Copy raw file** in the session |
 | Dashboard (optional) | [`04_lakeflow_waste_dashboard.lvdash.json`](04_lakeflow_waste_dashboard.lvdash.json) | open → **Download raw file** → import |
-| Optional helper: notebook 01 | [`01_Setup_and_Catch_Up.sql`](01_Setup_and_Catch_Up.sql) | open → **Download raw file** → import |
-| Optional helper: notebook 02 | [`02_Explore_Schedule_and_Homework.sql`](02_Explore_Schedule_and_Homework.sql) | open → **Download raw file** → import |
+| Optional: notebook 02 | [`02_Explore_Schedule_and_Homework.sql`](02_Explore_Schedule_and_Homework.sql) | open → **Download raw file** → import |
 
 ## Values you will need
 
@@ -38,11 +37,11 @@ No Python coding knowledge is needed, and no prior pipeline experience. The whol
 | Volume (type **Managed**), in `workspace` → `bronze` | `lakeflow_raw` |
 | Volume path | `/Volumes/workspace/bronze/lakeflow_raw/` |
 | Files for the first run / the live drop | `inventory_batch_1.csv` + `inventory_batch_2.csv` / `inventory_batch_3.csv` |
-| Pipeline name | `lakeflow_inventory` |
+| Pipeline name | `lakeflow_inventory` (with [Genie Code](#genie-code-optional): `lakeflow_inventory_genie`) |
 | Pipeline default catalog / default schema | `workspace` / `silver` |
 | Pipeline parameter (**Settings → Parameters**): key / value | `source_path` / `/Volumes/workspace/bronze/lakeflow_raw/` |
 | Job name | `lakeflow_inventory_job` |
-| Task 1 · type **Pipeline** | `run_pipeline` → pipeline `lakeflow_inventory` |
+| Task 1 · type **Pipeline** | `run_pipeline` → pipeline `lakeflow_inventory` (or `lakeflow_inventory_genie` if you used Genie Code) |
 | Task 2 · type **Notebook** · Serverless | `waste_alert` → your imported `03_Waste_Alert` · parameter `threshold` = `7.0` |
 | Task 3 · type **If/else condition** | `check_alerts`: `{{tasks.waste_alert.values.alert_count}}` `>` `0` |
 | Task 4 · type **Dashboard** (optional) | `refresh_dashboard` → dashboard `04_lakeflow_waste_dashboard` · *Serverless Starter Warehouse* · depends on `check_alerts (true)` |
@@ -54,11 +53,11 @@ Other catalog name? Replace `workspace` in these values (and for the optional da
 
 Everything here is done in the UI. Copy each value from the table above.
 
-1. **Check your schemas.** Click **Catalog** in the left sidebar → `workspace`: you see `bronze`, `silver` and `gold`. (Missing one? **Catalog** → `workspace` → **Create** → **Schema**, name it, **Create**; or the optional notebook 01, Part A, creates it.)
+1. **Check your schemas.** Click **Catalog** in the left sidebar → `workspace`: you see `bronze`, `silver` and `gold`. (Missing one? **Catalog** → `workspace` → **Create** → **Schema**, name it, **Create**.)
 2. **Create the volume.** **Catalog** → `workspace` → `bronze` → **Create** → **Volume**. Name `lakeflow_raw`, type **Managed volume** → **Create**.
 3. **Upload the first two files.** **+ New → Add or upload data → Upload files to a volume** → `workspace` › `bronze` › `lakeflow_raw` → drag in `inventory_batch_1.csv` and `inventory_batch_2.csv` → **Upload**. Keep `inventory_batch_3.csv` for step 10. Put only these CSV files in the volume: the pipeline reads every file in it.
 4. **Create the pipeline.** **+ New → ETL pipeline**. Name `lakeflow_inventory`, default catalog `workspace`, default schema `silver`. Choose **Start with an empty file**, language **SQL**. Build exactly **one** pipeline (Free Edition allows one of each type).
-5. **Paste the code.** In the GitHub tab of `pipeline/inventory_pipeline.sql`, click **Copy raw file**, and paste it into the empty file. Change nothing in it. (The presenter builds the same file live with Genie Code in three prompts; if Genie Code works in your workspace you can follow along with [Instructor/genie_code_prompts.md](Instructor/genie_code_prompts.md) instead, after step 6.)
+5. **Paste the code.** In the GitHub tab of `pipeline/inventory_pipeline.sql`, click **Copy raw file**, and paste it into the empty file. Change nothing in it. (The presenter builds the same pipeline live with Genie Code; to try that instead, see [Genie Code (optional)](#genie-code-optional) below. Pick one option only.)
 6. **Add the parameter.** **Settings → Parameters → Edit** → key `source_path`, value `/Volumes/workspace/bronze/lakeflow_raw/` → **Save**. Use **Parameters**, not **Configuration**: the file reads it as `:source_path`.
 7. **Dry run**, then **Run pipeline**. The first serverless start can take a few minutes.
 8. **See what you can trust**, in the pipeline graph:
@@ -93,7 +92,33 @@ Everything here is done in the UI. Copy each value from the table above.
 
 **The dashboard's alert widgets** show **0** and no rows until the job's `waste_alert` task has run once, because step 9 created the empty `gold.waste_alerts`. Skipped that statement? Then they show an error until the first job run, which creates the table too; in the job `waste_alert` always runs before `refresh_dashboard`, so the refresh still works.
 
-**Could not download the files?** The optional notebook 01 has a **catch-up cell** that writes the same files into your volume: delete its first line, `%skip`, then click **Run** on that cell.
+**Could not download the files?** Upload them from the [`data/`](data/) folder of this repo.
+
+### Genie Code (optional)
+
+Instead of pasting the GitHub file in steps 4–5, you can let **Genie Code** write the pipeline. **Pick one option only**: both create the same tables, and Free Edition allows one pipeline of each type.
+
+**Heads-up:** Genie may name columns differently; the Job alert step (notebook 03) expects the GitHub file's columns. To go all the way to the Job, use the GitHub file.
+
+**+ New → ETL pipeline**, name `lakeflow_inventory_genie`, default catalog `workspace`, default schema `silver` → **Start with an empty file**, **SQL** → open **Genie Code** (sparkle icon). Paste prompts 1–3 at once. Then click **Run pipeline** yourself (the prompts already give the volume path; set the `source_path` parameter of step 6 only if the generated code uses `:source_path`). In the job (step 9), Task 1 is then pipeline `lakeflow_inventory_genie`.
+
+Prompt 1:
+
+```text
+Build a medallion pipeline named lakeflow_inventory_genie, in SQL (SQL files only, no Python) from the CSV files in the volume /Volumes/workspace/bronze/lakeflow_raw/, in the catalog workspace: bronze.inventory, a typed silver.inventory, and the gold views gold.waste_by_store_day, gold.waste_by_product and gold.waste_by_supplier with waste_rate_pct (the store-day view also counts products_reported; store and supplier names come from samples.bakehouse).
+```
+
+Prompt 2:
+
+```text
+Add data quality rules in the SQL code: in silver.inventory, drop rows with negative counts, more wasted than baked, no product or a future date, and only warn on unknown stores (IDs outside 3000000-3000047) or sold + wasted above baked. In gold.waste_by_store_day, add two warnings: complete_store_day (all 6 products reported) and plausible_waste_rate (waste rate at most 15%).
+```
+
+Prompt 3:
+
+```text
+Stores resend corrected reports for the same store, day and product, and sometimes void one (operation = 'DELETE'); the latest submitted_at wins. Keep the current version in silver.inventory_current and the full history in silver.inventory_history, and build the gold views from the current version. Use SQL (AUTO CDC). Do not run the pipeline; a Dry run (validation only) is fine.
+```
 
 ## Session materials
 
@@ -103,15 +128,13 @@ Everything here is done in the UI. Copy each value from the table above.
 | [data/](data/) | The three CSV batches. |
 | [03 — Waste alert](03_Waste_Alert.sql) | The job's second task: flags store-days whose waste rate is above a threshold (task parameter `threshold`, default 7.0 %), adds them to `gold.waste_alerts` (it creates the table if it does not exist), and passes `alert_count` to the If/else task. |
 | [04 — Waste dashboard](04_lakeflow_waste_dashboard.lvdash.json) | Optional. A one-page dashboard (top store-days, waste by product, the latest alerts) that the job refreshes when there are alerts. Import it, choose your warehouse, publish it. It reads `gold.waste_by_store_day`, `gold.waste_by_product` and `gold.waste_alerts` in your default catalog. |
-| [01 — Setup and catch-up](01_Setup_and_Catch_Up.sql) | **Optional helper.** Does steps 1–3 for you with a `catalog` box (schemas if missing, the volume, the empty `gold.waste_alerts`), prints every value for your catalog, and has the catch-up and live-drop cells. |
-| [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) | **Optional helper.** Follow the rows from bronze to gold, read the data quality numbers (silver and gold), see a corrected report in SCD Type 1 and Type 2, the job steps in detail, and the homework. Every query shows its expected result. |
-| [code-first-job/](code-first-job/) | Optional, presenter comparison: the same pipeline written as a code-first PySpark Job, orchestrated by Lakeflow Jobs, with the trade-offs of each approach. |
+| [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) | **Optional.** Follow the rows from bronze to gold, read the data quality numbers (silver and gold), see a corrected report in SCD Type 1 and Type 2, the job steps in detail, and the homework. Every query shows its expected result. |
 
-Use **Serverless** compute for the notebooks (the job task and the helpers). They contain a few ready-made Python cells, so a SQL warehouse is not enough. You do not need to write or read Python.
+Use **Serverless** compute for the notebooks (03, the job task, and the optional 02). They contain a few ready-made Python cells, so a SQL warehouse is not enough. You do not need to write or read Python.
 
 ## What we will build
 
-Everything goes into the series' medallion schemas `workspace.bronze`, `workspace.silver` and `workspace.gold` (created in Session 2; the optional notebook 01 creates them if you skipped it). The lab writes into the shared bronze/silver/gold schemas next to Session 2's tables; it never changes them (`bronze.transactions`, `silver.transactions`, `gold.sales`, `gold.sales_metrics`, `gold.store_details`, `gold.customer_summary`, `gold.customer_metrics`). Your other objects from Sessions 1–3 are not touched either. Every table comment starts with *Added in Session 4*.
+Everything goes into the series' medallion schemas `workspace.bronze`, `workspace.silver` and `workspace.gold` (created in Session 2; checklist step 1 shows how to create a missing one). The lab writes into the shared bronze/silver/gold schemas next to Session 2's tables; it never changes them (`bronze.transactions`, `silver.transactions`, `gold.sales`, `gold.sales_metrics`, `gold.store_details`, `gold.customer_summary`, `gold.customer_metrics`). Your other objects from Sessions 1–3 are not touched either. Every table comment starts with *Added in Session 4*.
 
 ```
 bronze.lakeflow_raw ─▶ bronze.inventory ─▶ silver.inventory ─┬─▶ silver.inventory_current ─┬─▶ gold.waste_by_store_day
@@ -138,37 +161,24 @@ bronze.lakeflow_raw ─▶ bronze.inventory ─▶ silver.inventory ─┬─▶
 
 ## Free Edition notes
 
-- **Build exactly one pipeline**, named `lakeflow_inventory`. Free Edition allows one active pipeline of each type. Do not create a second pipeline for practice; edit the one you have.
+- **Build exactly one pipeline**: `lakeflow_inventory` (GitHub file) or `lakeflow_inventory_genie` (Genie Code), not both. Free Edition allows one active pipeline of each type. Do not create a second pipeline for practice; edit the one you have.
 - **Shared schemas.** The lab writes into the shared bronze/silver/gold schemas next to Session 2's tables; it never changes them. One pipeline publishes to all three schemas: its default schema is `silver`, and the SQL file names the schema of every table (`bronze.inventory`, `gold.waste_by_store_day`, ...). Serverless pipelines use the default publishing mode, which *"allows a single pipeline to write to multiple catalogs and schemas"* ([docs](https://docs.databricks.com/aws/en/ldp/migrate-to-dpm)).
-- **Never `DROP SCHEMA` to start over.** To replay the data, use **Run pipeline → Full refresh all**: it rebuilds only the pipeline's own tables. Deleting the pipeline keeps its tables by default ([docs](https://docs.databricks.com/aws/en/ldp/unity-catalog)); see the presenter checklist for removing them one by one.
+- **Never `DROP SCHEMA` to start over.** To replay the data, use **Run pipeline → Full refresh all**: it rebuilds only the pipeline's own tables. Deleting the pipeline keeps its tables by default ([docs](https://docs.databricks.com/aws/en/ldp/unity-catalog)).
 - **Triggered mode only.** The pipeline runs when you click Run or when the job starts it, then stops. Never switch it to Continuous.
 - **Daily compute allowance.** Free Edition has a daily compute quota. The data here is tiny, but pause the job trigger after the session.
 - **Serverless start-up can take a few minutes** on the first run. That is normal; do not stop it.
 - **Find your catalog name** in **Catalog** in the left sidebar. It is usually `workspace`.
-- **Outbound internet is restricted to trusted domains** in Free Edition, and GitHub access might not be available from the workspace. That is why the catch-up cell of the optional notebook 01 builds the files itself instead of downloading them.
+- **Outbound internet is restricted to trusted domains** in Free Edition, and GitHub access might not be available from the workspace. That is why you download the files to your computer and upload them to the volume.
 
 ## Additional practice
 
-Import the optional helper [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) and open Part 5. About 30 minutes:
+Import the optional notebook [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) and open Part 5. About 30 minutes:
 
 1. Add a `known_supplier` data quality rule, and find out why a new rule checks old rows only after a **full refresh**.
 2. Build a new materialized view, `gold.sell_through_by_city`: units sold as a percent of units baked.
 3. Count how many reports were corrected at least once, from the history table.
 
 Each task shows the expected numbers. Try it yourself first.
-
-## Presenter materials and solutions
-
-You can ignore these files as an attendee.
-
-- [Instructor/00_Lesson_Walkthrough.sql](Instructor/00_Lesson_Walkthrough.sql): the timed lesson flow, what to click and what to say, and the presenter checklist (including how to reset safely: Full refresh, or drop only the pipeline's 7 tables; never a schema).
-- [Instructor/genie_code_prompts.md](Instructor/genie_code_prompts.md): three prepared Genie Code prompts that build this pipeline step by step in the Lakeflow Pipelines Editor, each with the reference SQL to paste if the result differs.
-- [Instructor/slides_outline.md](Instructor/slides_outline.md): the final 20-slide deck outline with speaker notes: slides 1-13 open the session (Steps 1-2, 10 minutes), slides 14-20 are used during the hands-on and the wrap-up.
-- [Instructor/homework_SOLUTION.sql](Instructor/homework_SOLUTION.sql): homework answers and SQL.
-- [Instructor/inventory_job.yaml](Instructor/inventory_job.yaml): the four-task job `lakeflow_inventory_job` (checklist step 9), as a bundle resource (reference only; attendees use the UI).
-- [scripts/generate_inventory_data.py](scripts/generate_inventory_data.py): builds the three CSV files (deterministic, standard library only).
-- [scripts/verify_and_simulate.py](scripts/verify_and_simulate.py): checks the files and simulates the pipeline to produce every expected number in the notebooks.
-- [scripts/ownership_guard.py](scripts/ownership_guard.py): used by both checkers; finds every table, schema and path a notebook's Python writes to, so nothing outside Session 4's own names is touched.
 
 ## Learn more
 
@@ -215,6 +225,4 @@ Seven rows are wrong on purpose, so the data quality rules have something to fin
 
 **What the gold rules find.** `complete_store_day` checks each store-day of `gold.waste_by_store_day`, not single rows, (unlike silver, a streaming table that checks only the new rows of each run). `SELECT * FROM workspace.gold.waste_by_store_day WHERE products_reported <> 6` lists the incomplete store-days at any time. After batches 1 + 2: **4** store-days on 23 November have fewer than 6 products: Floured Fantasies `3000005` (Pearly Pies, dropped by `waste_within_baked`), Kyoto Kravings `3000007` (Outback Oatmeal, voided by CDC), Sapporo Sweets `3000020` (Tokyo Tidbits, dropped by `non_negative_counts`) and the unknown store `3000048` (1 product). After batch 3: **3**, because Sapporo Sweets re-sent its Tokyo Tidbits report (`R001450`). `plausible_waste_rate` finds **0** at both stages (store-day rates run from 3.6 % to 7.7 %).
 
-The files are generated by `scripts/generate_inventory_data.py`. They contain no organizational or customer data.
-
-**Maintainer note:** every link in this guide is relative, so it works on whichever branch you view on GitHub. The notebooks contain no GitHub links that a step depends on: they refer back to the GitHub tab opened from this guide. A GitHub Release with tag `session4-v1` and the assets `inventory_batch_1.csv`, `inventory_batch_2.csv`, `inventory_batch_3.csv` and `inventory_pipeline.sql` is planned, like Sessions 1–2; nothing here depends on it.
+The files contain no organizational or customer data.
