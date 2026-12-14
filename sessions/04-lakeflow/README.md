@@ -125,7 +125,7 @@ Stores resend corrected reports for the same store, day and product, and sometim
 | File | Use it for |
 |---|---|
 | [pipeline/inventory_pipeline.sql](pipeline/inventory_pipeline.sql) | The whole pipeline in one SQL file, for the Lakeflow Pipelines Editor. |
-| [data/](data/) | The three CSV batches. |
+| [data/](data/) | The CSV batches (1–3 for the lab, 4–5 optional replay). |
 | [data/inventory_batch_4.csv](data/inventory_batch_4.csv) | Extra batch, drop it any time after batch 3 to replay ingestion. See [Play again: extra batches](#play-again-extra-batches). |
 | [data/inventory_batch_5.csv](data/inventory_batch_5.csv) | Extra batch, drop it any time after batch 3 to replay ingestion. See [Play again: extra batches](#play-again-extra-batches). |
 | [03 — Waste alert](03_Waste_Alert.sql) | The job's second task: flags store-days whose waste rate is above a threshold (task parameter `threshold`, default 7.0 %), adds them to `gold.waste_alerts` (it creates the table if it does not exist), and passes `alert_count` to the If/else task. |
@@ -140,7 +140,7 @@ Everything goes into the series' medallion schemas `workspace.bronze`, `workspac
 
 ```
 bronze.lakeflow_raw ─▶ bronze.inventory ─▶ silver.inventory ─┬─▶ silver.inventory_current ─┬─▶ gold.waste_by_store_day
-(volume, 3 CSV files)                                        │                             ├─▶ gold.waste_by_product
+(volume, CSV files)                                          │                             ├─▶ gold.waste_by_product
                                                              │                             └─▶ gold.waste_by_supplier
                                                              └─▶ silver.inventory_history
 ```
