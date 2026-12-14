@@ -275,7 +275,7 @@ LIMIT 5;
 -- MAGIC A **job** runs tasks for you on a trigger, in the order you set. The pipeline builds the trusted tables; the job decides what happens next.
 -- MAGIC **Declarative for the tables, code for the rest, and the job orchestrates both and decides what happens next.**
 -- MAGIC
--- MAGIC Before you start: import **`03_Waste_Alert.sql`** (**Workspace → Import → File**). Optional: import **`04_lakeflow_waste_dashboard.lvdash.json`** the same way, open it, choose your SQL warehouse if it asks, and click **Publish** (the job can only refresh a published dashboard). Its alert widgets show an error until the alert task has run once, because that task creates `gold.waste_alerts` (if you ran Part A of the optional notebook 01, the table already exists and the widgets show **0**). The job always runs `waste_alert` before `refresh_dashboard`.
+-- MAGIC Before you start: import **`03_Waste_Alert.sql`** (**Workspace → Import → File**). Optional: import **`04_lakeflow_waste_dashboard.lvdash.json`** the same way, open it, choose your SQL warehouse if it asks, and click **Publish** (the job can only refresh a published dashboard). Its alert widgets show an error until the alert task has run once, because that task creates `gold.waste_alerts` (if you already created it with the `CREATE TABLE` statement in README checklist step 9, the widgets show **0**). The job always runs `waste_alert` before `refresh_dashboard`.
 -- MAGIC
 -- MAGIC **Catalog not `workspace`? One step for the dashboard:** the dashboard does not use the catalog this notebook found. Open the dashboard → **Data** tab → for **each of its 3 datasets**, choose your catalog in the **catalog** drop-down above the query (keep the query as it is: it names only `gold.<table>`, so the drop-down sets the catalog) → **Publish** again.
 -- MAGIC
@@ -322,7 +322,7 @@ LIMIT 5;
 -- MAGIC ## Part 5 · Homework (about 30 minutes, in your own Free Edition workspace)
 -- MAGIC
 -- MAGIC Prerequisite: your pipeline has run with **all three files** loaded (1451 rows in `bronze.inventory`).
--- MAGIC Try it yourself first. The expected numbers are below each task. The solution is in `Instructor/homework_SOLUTION.sql`.
+-- MAGIC Try it yourself first. The expected numbers are below each task.
 -- MAGIC
 -- MAGIC ### Task 1 · Add a data quality rule (10 min)
 -- MAGIC Supplier IDs should be between `4000000` and `4000026` (the 27 suppliers in `samples.bakehouse.sales_suppliers`).
