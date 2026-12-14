@@ -126,6 +126,8 @@ Stores resend corrected reports for the same store, day and product, and sometim
 |---|---|
 | [pipeline/inventory_pipeline.sql](pipeline/inventory_pipeline.sql) | The whole pipeline in one SQL file, for the Lakeflow Pipelines Editor. |
 | [data/](data/) | The three CSV batches. |
+| [data/inventory_batch_4.csv](data/inventory_batch_4.csv) | Extra batch, drop it any time after batch 3 to replay ingestion. See [Play again: extra batches](#play-again-extra-batches). |
+| [data/inventory_batch_5.csv](data/inventory_batch_5.csv) | Extra batch, drop it any time after batch 3 to replay ingestion. See [Play again: extra batches](#play-again-extra-batches). |
 | [03 — Waste alert](03_Waste_Alert.sql) | The job's second task: flags store-days whose waste rate is above a threshold (task parameter `threshold`, default 7.0 %), adds them to `gold.waste_alerts` (it creates the table if it does not exist), and passes `alert_count` to the If/else task. |
 | [04 — Waste dashboard](04_lakeflow_waste_dashboard.lvdash.json) | Optional. A one-page dashboard (top store-days, waste by product, the latest alerts) that the job refreshes when there are alerts. Import it, choose your warehouse, publish it. It reads `gold.waste_by_store_day`, `gold.waste_by_product` and `gold.waste_alerts` in your default catalog. |
 | [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) | **Optional.** Follow the rows from bronze to gold, read the data quality numbers (silver and gold), see a corrected report in SCD Type 1 and Type 2, the job steps in detail, and the homework. Every query shows its expected result. |
@@ -170,6 +172,44 @@ bronze.lakeflow_raw ─▶ bronze.inventory ─▶ silver.inventory ─┬─▶
 - **Find your catalog name** in **Catalog** in the left sidebar. It is usually `workspace`.
 - **Outbound internet is restricted to trusted domains** in Free Edition, and GitHub access might not be available from the workspace. That is why you download the files to your computer and upload them to the volume.
 
+## Play again: extra batches
+
+After the live drop you can watch the pipeline work again, as often as you like, with two more files: [`data/inventory_batch_4.csv`](data/inventory_batch_4.csv) (28 November) and [`data/inventory_batch_5.csv`](data/inventory_batch_5.csv) (29 November). Use one or both, in any order: they do not depend on each other.
+
+1. Download a file (open → **Download raw file**).
+2. Upload it to the same volume, `/Volumes/workspace/bronze/lakeflow_raw/`, as in checklist step 3. One file per run shows best what each file changes.
+3. With the job's **file-arrival trigger** on, the job starts by itself (its first check can take a few minutes). Without a trigger, or with a paused one, click **Run now** on the job; no job? Click **Run pipeline**. Do not choose *Full refresh*.
+4. Look again: the pipeline graph (only the new file is read), the **Data quality** tabs of `silver.inventory` and `gold.waste_by_store_day`, the `waste_alert` task, and the queries of the optional notebook 02.
+5. On Free Edition, **pause the job trigger** when you are done.
+
+Each file is one new day for all 48 stores, plus a few surprises:
+
+| | `inventory_batch_4.csv` · 291 rows | `inventory_batch_5.csv` · 292 rows |
+|---|---|---|
+| New day | 28 November, 287 regular reports | 29 November, 287 regular reports |
+| Corrections of earlier reports | The Baking Lab `3000009`, 27 Nov, Pearly Pies: wasted 4 → **8**, sold 29 → **25** (its store-day goes from 7.0 % to **8.3 %**, a new alert) · Suita Sweets `3000029`, 23 Nov, Outback Oatmeal: baked 49 → **54**, sold 46 → **51** | Sapporo Sweets `3000020`, 27 Nov, Orchard Oasis: wasted 2 → **7**, sold 31 → **26** · Sweetie Pies `3000040`, 24 Nov, Tokyo Tidbits: wasted 3 → **1**, sold 48 → **50** |
+| A void (`DELETE`) | Sweet Temptations `3000014`, 26 Nov, Golden Gate Ginger | Aomori Appetites `3000045`, 25 Nov, Orchard Oasis |
+| Dropped by silver | `R001473` wasted (54) more than baked (42) · `R001739` report date 2062-11-28 | `R001810` negative wasted units · `R002030` no product |
+| Kept, but warned | `R001681` sold + wasted more than baked (also counted: `R001473`) | `R002011` sold + wasted more than baked · `R002031` the unknown store `3000048` |
+| A product missing | Crumbly Creations `3000017` sent no Pearly Pies report | Okayama Ovens `3000041` sent no Golden Gate Ginger report |
+| High waste | Kanazawa Konfections `3000027`: **11.0 %** | Sugar High `3000036`: **10.2 %** |
+
+**Expected results**, after batches 1–3 plus the extra file(s):
+
+| | + batch 4 | + batch 5 | + batches 4 and 5 |
+|---|---|---|---|
+| Rows: `bronze.inventory` · `silver.inventory` · `silver.inventory_current` · `silver.inventory_history` | 1742 · 1736 · 1724 · 1734 | 1743 · 1737 · 1725 · 1735 | 2034 · 2026 · 2010 · 2023 |
+| New rows into bronze (per run) | 291 | 292 | 291 and 292 |
+| `silver.inventory` **Data quality**, the run that read the file | batch 4: `counts_add_up` **2**, `waste_within_baked` **1**, `not_in_future` **1**, the others **0** | batch 5: `has_product` **1**, `non_negative_counts` **1**, `known_store` **1**, `counts_add_up` **1**, the others **0** | each run as in the two columns before |
+| `gold.waste_by_store_day`: `complete_store_day` failed · `plausible_waste_rate` failed | **6** · **0** | **7** · **0** | **10** · **0** |
+| `waste_alert` (threshold 7.0): `alert_count` | **5** | **4** | **7** |
+
+The new incomplete store-days: batch 4 adds Sugar Rush `3000003` 28 Nov (its Tokyo Tidbits row was dropped), Crumbly Creations `3000017` 28 Nov (missing) and Sweet Temptations `3000014` 26 Nov (voided). Batch 5 adds Butter Babies `3000011` 29 Nov (dropped), Okayama Ovens `3000041` 29 Nov (missing), Aomori Appetites `3000045` 25 Nov (voided) and the unknown store `3000048` 29 Nov (1 product). As in step 11, the gold numbers assume the view was recomputed in full; `products_reported <> 6` always lists them all.
+
+The alert rows, besides Chiba Chews 26 Nov **7.7 %** and Golden Crumbs 24 Nov **7.1 %** from batch 3: batch 4 adds Kanazawa Konfections 28 Nov **11.0 %**, The Baking Lab 27 Nov **8.3 %** (because of the correction) and Sugar Shack 28 Nov **7.7 %**; batch 5 adds Sugar High 29 Nov **10.2 %** and Baked Bliss 29 Nov **7.5 %**.
+
+Want the files again from the start? **Run pipeline → Full refresh all** replays every file in the volume. Never drop a schema.
+
 ## Additional practice
 
 Import the optional notebook [02 — Explore, schedule and homework](02_Explore_Schedule_and_Homework.sql) and open Part 5. About 30 minutes:
@@ -199,7 +239,7 @@ These resources are optional enrichment:
 
 ## Dataset
 
-Three CSV files of synthetic franchise inventory reports, 1451 rows in total, with 10 columns:
+Three CSV files of synthetic franchise inventory reports, 1451 rows in total, with 10 columns (plus the two [extra batches](#play-again-extra-batches), same columns):
 
 `report_id`, `franchiseID`, `report_date`, `product`, `baked_units`, `sold_units`, `wasted_units`, `supplierID`, `submitted_at`, `operation`
 
