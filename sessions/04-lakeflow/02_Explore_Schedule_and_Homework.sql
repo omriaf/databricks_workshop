@@ -20,6 +20,11 @@
 
 -- COMMAND ----------
 
+-- MAGIC %md
+-- MAGIC **Played again with the extra batches 4 and 5?** The expected results in this notebook are for batches 1–3. For the numbers after `inventory_batch_4.csv` and/or `inventory_batch_5.csv`, see the section *Play again: extra batches* in the Session 4 README.
+
+-- COMMAND ----------
+
 -- MAGIC %python
 -- MAGIC # --- BEGIN FIND CATALOG ---
 -- MAGIC # FIND YOUR CATALOG · leave the "catalog" box at the top empty and this cell finds it for you.
