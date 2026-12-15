@@ -25,6 +25,7 @@ No Python coding knowledge is needed, and no prior pipeline experience. The whol
 | Data, the live drop | [`data/inventory_batch_3.csv`](data/inventory_batch_3.csv) | open → **Download raw file** |
 | Notebook 03, the job's alert task | [`03_Waste_Alert.sql`](03_Waste_Alert.sql) | open → **Download raw file** → import |
 | Pipeline (copy, no download) | [`pipeline/inventory_pipeline.sql`](pipeline/inventory_pipeline.sql) | open → **Copy raw file** in the session |
+| Verification queries (copy, no download) | [`queries/session4_queries.sql`](queries/session4_queries.sql) | open → **Copy raw file** → paste in the SQL editor |
 | Dashboard (optional) | [`04_lakeflow_waste_dashboard.lvdash.json`](04_lakeflow_waste_dashboard.lvdash.json) | open → **Download raw file** → import |
 | Optional: notebook 02 | [`02_Explore_Schedule_and_Homework.sql`](02_Explore_Schedule_and_Homework.sql) | open → **Download raw file** → import |
 
@@ -64,6 +65,7 @@ Everything here is done in the UI. Copy each value from the table above.
    - Row counts on the nodes: **1160** into `bronze.inventory`, **1156** in `silver.inventory`.
    - Click `silver.inventory` → **Data quality** tab: `counts_add_up` **2** failed, the other five rules **1** each.
    - Click `gold.waste_by_store_day` → **Data quality** tab: `complete_store_day` **4** failed (store-days without all 6 products), `plausible_waste_rate` **0**.
+   - To check with SQL, as the presenter does: open [`queries/session4_queries.sql`](queries/session4_queries.sql) in the SQL editor (or **Copy raw file** and paste it), and run Q1, Q1b, Q2 and Q3. Each query shows its expected result.
 9. **Build the job.** Only if you use the optional dashboard, first:
    - Open the **SQL editor** (left sidebar), paste this and click **Run**. It creates the empty alert log the dashboard reads; the job's `waste_alert` task (notebook 03) uses exactly the same statement, so nothing changes when it runs.
 
@@ -125,6 +127,7 @@ Stores resend corrected reports for the same store, day and product, and sometim
 | File | Use it for |
 |---|---|
 | [pipeline/inventory_pipeline.sql](pipeline/inventory_pipeline.sql) | The whole pipeline in one SQL file, for the Lakeflow Pipelines Editor. |
+| [queries/session4_queries.sql](queries/session4_queries.sql) | The presenter's four verification queries (Q1 row counts, Q1b rows dropped by silver, Q2 incomplete store-days, Q3 a corrected report), each with its expected result after batches 1+2 and after batch 3. Plain SQL for the SQL editor. |
 | [data/](data/) | The CSV batches (1–3 for the lab, 4–5 optional replay). |
 | [data/inventory_batch_4.csv](data/inventory_batch_4.csv) | Extra batch, drop it any time after batch 3 to replay ingestion. See [Play again: extra batches](#play-again-extra-batches). |
 | [data/inventory_batch_5.csv](data/inventory_batch_5.csv) | Extra batch, drop it any time after batch 3 to replay ingestion. See [Play again: extra batches](#play-again-extra-batches). |
